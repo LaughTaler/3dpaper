@@ -83,45 +83,55 @@ nobibnotes,
 \begin{document}
 
 % 彻底禁用参考文献功能
-\preprint{AIP/123-QED}
+% \preprint{AIP/123-QED}
 
-\title[Sample title]{Sample Title:\\with Forced Linebreak}
-% Force line breaks with \\
-\author{A. Author}
- \altaffiliation[Also at ]{Physics Department, XYZ University.}%Lines break automatically or can be forced with \\
-\author{B. Author}%
- \email{Second.Author@institution.edu.}
-\affiliation{ 
-Authors' institution and/or address%\\This line break forced with \textbackslash\textbackslash
-}%
+\title[Multiresolution HashGrid neural fields for boundary-layer mesh generation]{Boundary-constrained multiresolution HashGrid neural fields for anisotropic boundary-layer mesh generation}
 
-\author{C. Author}
- \homepage{http://www.Second.institution.edu/~Charlie.Author.}
-\affiliation{%
-Second institution and/or address%\\This line break forced% with \\
-}%
+\author{Hongfei Ye}
+\affiliation{School of Aeronautics and Astronautics, Zhejiang University, Hangzhou, China}
+\affiliation{State Key Laboratory of CAD\&CG, Zhejiang University, Hangzhou, China}
+\author{Jinkai Li}
+\affiliation{School of Aeronautics and Astronautics, Zhejiang University, Hangzhou, China}
+\affiliation{State Key Laboratory of CAD\&CG, Zhejiang University, Hangzhou, China}
+\author{Ruipeng Zhang}
+\affiliation{School of Aeronautics and Astronautics, Zhejiang University, Hangzhou, China}
+\affiliation{State Key Laboratory of CAD\&CG, Zhejiang University, Hangzhou, China}
+\author{Qiwei Zhan}
+\affiliation{Key Laboratory of Advanced Micro/Nano Electronic Devices and Smart Systems of Zhejiang Province, Innovative Institute of Electromagnetic Information and Electronic Integration, College of Information Science and Electronic Engineering, Zhejiang University, Hangzhou, China}
+\author{Jianjun Chen}
+\email{chenjj@zju.edu.cn}
+\affiliation{School of Aeronautics and Astronautics, Zhejiang University, Hangzhou, China}
+\affiliation{State Key Laboratory of CAD\&CG, Zhejiang University, Hangzhou, China}
 
 \date{\today}% It is always \today, today,
              %  but any date may be explicitly specified
 
 \begin{abstract}
-\textbf{The automated generation of high-quality anisotropic boundary-layer meshes remains a challenging problem for complex three-dimensional CAD geometries. Conventional advancing-layer and PDE-based smoothing methods rely heavily on hand-crafted normal-field construction or global field solves, which may become inefficient or unstable in regions with sharp curvature variations and concave-convex transitions. This paper presents a boundary-informed neural framework for generating 3D anisotropic prismatic boundary-layer meshes. The proposed method first constructs a Global Geometric Guidance Field (GGGF) from the CAD boundary using nearest-face search, barycentric normal interpolation, and inverse-distance fusion, providing a robust geometric prior for near-wall growth directions. A Multiresolution Boundary-Constrained Neural Field (MBCNF) equipped with a HashGrid encoder is then trained to learn a residual correction field over the computational domain. The final growth-direction field is obtained by coupling the GGGF with the learned residual through a distance-dependent modulation function, enforcing near-wall orthogonality while allowing adaptive correction away from the boundary. To suppress hash-induced high-frequency perturbations, the training objective combines boundary cosine losses with Laplacian smoothing regularization and a $C^2$-compatible interpolation kernel. The learned field is finally used to guide an advancing-layer procedure for prismatic mesh extrusion. Experiments on complex 3D geometries demonstrate that the proposed framework improves local geometric fidelity, directional smoothness, and boundary-layer mesh quality compared with baseline loss functions and conventional MLP representations.}
+\textbf{The automated generation of high-quality anisotropic boundary-layer meshes remains a challenging problem for complex three-dimensional computer-aided design (CAD) geometries.
+Conventional advancing-layer and partial-differential-equation (PDE)-based smoothing methods rely heavily on hand-crafted normal-field construction or global field solves, which may become inefficient or unstable in regions with sharp curvature variations and concave-convex transitions.
+This paper presents a boundary-constrained neural framework for generating three-dimensional (3D) anisotropic prismatic boundary-layer meshes.
+The proposed method first constructs a Global Geometric Guidance Field (GGGF) from the CAD boundary using nearest-face search, barycentric normal interpolation, and inverse-distance fusion, providing a robust geometric prior for near-wall growth directions.
+A Multiresolution Boundary-Constrained Neural Field (MBCNF) equipped with a HashGrid encoder is then trained to learn a residual correction field over the computational domain.
+The final growth-direction field is obtained by coupling the GGGF with the learned residual through a distance-dependent modulation function, enforcing near-wall orthogonality while allowing adaptive correction away from the boundary.
+To suppress hash-induced high-frequency perturbations, the training objective combines boundary cosine losses with Laplacian smoothing regularization and a $C^2$-compatible interpolation kernel.
+The learned field is finally used to guide an advancing-layer procedure for prismatic mesh extrusion.
+Experiments on complex 3D geometries demonstrate that the proposed framework improves local geometric fidelity, directional smoothness, and boundary-layer mesh quality compared with baseline loss functions and conventional multilayer perceptron (MLP) representations.}
 \end{abstract}
 
 \maketitle
 
 \section{\label{sec:introduction}Introduction}
-High-quality mesh generation is a fundamental prerequisite for reliable numerical simulation in computer-aided engineering. In viscous-flow and near-wall dominated problems, the mesh must contain highly anisotropic boundary-layer elements aligned with the wall-normal direction in order to resolve steep physical gradients while keeping the total element count manageable~\cite{baker2005mesh}. For complex CAD-derived configurations, this requirement is commonly addressed by hybrid meshes, where prismatic or hexahedral layers are generated near solid boundaries and the remaining volume is filled with unstructured elements~\cite{eller2016automated,wang2016hybrid}. Despite decades of development, the robust and automated construction of high-quality boundary-layer meshes remains difficult, particularly when the geometry contains sharp curvature changes, narrow gaps, concave-convex transitions, or multi-scale surface features.
+High-quality mesh generation is a fundamental prerequisite for reliable numerical simulation in computer-aided engineering. In viscous-flow and near-wall dominated problems, the mesh must contain highly anisotropic boundary-layer elements aligned with the wall-normal direction in order to resolve steep physical gradients while keeping the total element count manageable~\cite{baker2005mesh}. For complex computer-aided design (CAD)-derived configurations, this requirement is commonly addressed by hybrid meshes, where prismatic or hexahedral layers are generated near solid boundaries and the remaining volume is filled with unstructured elements~\cite{eller2016automated,wang2016hybrid}. Despite decades of development, the robust and automated construction of high-quality boundary-layer meshes remains difficult, particularly when the geometry contains sharp curvature changes, narrow gaps, concave-convex transitions, or multi-scale surface features.
 
 A key technical bottleneck in boundary-layer mesh generation is the construction of the growth-direction field that guides layer extrusion. Traditional methods typically rely on either global field construction or local smoothing. Global methods, including Laplacian, Eikonal, level-set, harmonic-field, and variational formulations, propagate boundary information into the computational domain in a mathematically coherent manner~\cite{zheng2018bem,wang2008eikonal,xia2010levelset,zhu2021harmonic,dyedov2009variational}. These methods can improve global smoothness, but they often require expensive numerical solves and may over-smooth local CAD features that are essential for preserving geometric fidelity. Local advancing-layer methods are computationally efficient and flexible, but their layer-by-layer decisions can accumulate directional errors, resulting in poor orthogonality, local depressions, interrupted layers, or invalid elements in geometrically sensitive regions~\cite{roget2020minimum,eller2016automated}.
 
-Recent advances in learning-based mesh generation suggest that neural networks can provide a flexible alternative for representing geometric fields~\cite{lei2024survey}. Boundary-informed neural formulations are particularly relevant to boundary-layer meshing because the wall-normal constraint is not merely a soft preference but a geometric requirement that should be enforced near the boundary~\cite{raissi2019pinn,sun2020physicsconstrained,anisoMeshNet}. However, directly learning a complete 3D growth-direction field with a conventional coordinate-based MLP is not ideal for complex CAD geometries. Standard MLPs tend to exhibit spectral bias, making them inefficient in representing localized high-frequency geometric variations~\cite{rahaman2019spectral}. Although Fourier features and sinusoidal representations improve high-frequency modeling~\cite{tancik2020fourier,sitzmann2020siren}, recent graphics research has shown that explicit or semi-explicit spatial feature structures can provide substantially stronger local representation capacity and faster convergence~\cite{yu2022plenoxels,sun2022dvgo,chen2022tensorf,muller2022instantngp}.
+Recent advances in learning-based mesh generation suggest that neural networks can provide a flexible alternative for representing geometric fields~\cite{lei2024survey}. Boundary-informed neural formulations are particularly relevant to boundary-layer meshing because the wall-normal constraint is not merely a soft preference but a geometric requirement that should be enforced near the boundary~\cite{raissi2019pinn,sun2020physicsconstrained,anisoMeshNet}. However, directly learning a complete three-dimensional (3D) growth-direction field with a conventional coordinate-based multilayer perceptron (MLP) is not ideal for complex CAD geometries. Standard MLPs tend to exhibit spectral bias, making them inefficient in representing localized high-frequency geometric variations~\cite{rahaman2019spectral}. Although Fourier features and sinusoidal representations improve high-frequency modeling~\cite{tancik2020fourier,sitzmann2020siren}, recent graphics research has shown that explicit or semi-explicit spatial feature structures can provide substantially stronger local representation capacity and faster convergence~\cite{yu2022plenoxels,sun2022dvgo,chen2022tensorf,muller2022instantngp}.
 
-Motivated by these observations, this paper proposes a boundary-informed neural framework for automated 3D anisotropic boundary-layer mesh generation. Instead of asking the neural network to infer the entire direction field from sparse boundary supervision, we first construct a Global Geometric Guidance Field (GGGF) from the inner CAD boundary. The GGGF is obtained through nearest-face search, barycentric interpolation of vertex normals, and inverse-distance fusion, thereby providing a stable geometric prior for boundary-layer growth. A Multiresolution Boundary-Constrained Neural Field (MBCNF) is then trained to predict a residual correction field. The residual is encoded by a multiresolution HashGrid representation, which provides local capacity for sharp curvature variations and concave-convex transitions. The final prediction is formulated as a boundary-informed composite field, where a distance-dependent modulation function suppresses the learned residual near the wall and gradually activates it away from the boundary.
+Motivated by these observations, this paper proposes a boundary-constrained neural framework for automated 3D anisotropic boundary-layer mesh generation. Instead of asking the neural network to infer the entire direction field from sparse boundary supervision, we first construct a Global Geometric Guidance Field (GGGF) from the inner CAD boundary. The GGGF is obtained through nearest-face search, barycentric interpolation of vertex normals, and inverse-distance fusion, thereby providing a stable geometric prior for boundary-layer growth. A Multiresolution Boundary-Constrained Neural Field (MBCNF) is then trained to predict a residual correction field. The residual is encoded by a multiresolution HashGrid representation, which provides local capacity for sharp curvature variations and concave-convex transitions. The final prediction is formulated as a boundary-constrained composite field, where a distance-dependent modulation function suppresses the learned residual near the wall and gradually activates it away from the boundary.
 
 The proposed formulation is designed to satisfy three requirements that are critical for CAD-based boundary-layer meshing: boundary consistency, local geometric adaptability, and field smoothness. Boundary cosine losses enforce directional alignment on the inner and outer boundaries. A Laplacian smoothing loss regularizes the residual field in the domain interior, preventing grid-scale oscillations that may arise from high-capacity HashGrid features or weakly constrained far-field regions. In addition, a fifth-order smootherstep interpolation kernel is introduced in the HashGrid encoder to improve compatibility with second-order smoothness regularization. The resulting vector field is used to drive an advancing-layer procedure that generates anisotropic prismatic boundary-layer meshes.
 
-The main contributions of this work are summarized as follows. First, we introduce a boundary-informed neural framework for 3D anisotropic prismatic boundary-layer mesh generation over complex CAD geometries. Second, we construct a GGGF that embeds robust surface-normal information into the learning process and reduces the burden of neural field approximation. Third, we develop a HashGrid-encoded MBCNF with distance-modulated residual prediction, enabling local geometric expressiveness while preserving hard near-wall guidance. Fourth, we incorporate boundary cosine supervision and Laplacian smoothing regularization to improve directional consistency and suppress nonphysical local perturbations. Finally, experiments and ablation studies demonstrate the effectiveness of the proposed components in improving mesh regularity, local quality, and robustness in complex geometric regions.
+The main contributions of this work are summarized as follows. First, we introduce a boundary-constrained neural framework for 3D anisotropic prismatic boundary-layer mesh generation over complex CAD geometries. Second, we construct a GGGF that embeds robust surface-normal information into the learning process and reduces the burden of neural field approximation. Third, we develop a HashGrid-encoded MBCNF with distance-modulated residual prediction, enabling local geometric expressiveness while preserving hard near-wall guidance. Fourth, we incorporate boundary cosine supervision and Laplacian smoothing regularization to improve directional consistency and suppress nonphysical local perturbations. Finally, experiments and ablation studies demonstrate the effectiveness of the proposed components in improving mesh regularity, local quality, and robustness in complex geometric regions.
 
 % \section{\label{sec:level1}First-level heading:\protect\\ The line
 % break was forced \lowercase{via} \textbackslash\textbackslash}
@@ -373,14 +383,16 @@ The main contributions of this work are summarized as follows. First, we introdu
 The proposed method lies at the intersection of anisotropic boundary-layer mesh generation, boundary-informed neural field modeling, and efficient local geometric representation. This section first reviews classical boundary-layer meshing methods with emphasis on marching-normal construction, then discusses recent learning-based and boundary-informed mesh generation strategies, and finally summarizes neural field representations and multiresolution hash encoding, which provide the representational basis for the proposed growth-direction field.
 
 \subsection{\label{sec:rw_boundary_layer}Boundary-Layer Mesh Generation}
-High-quality boundary-layer meshes are essential in CFD and engineering simulations because near-wall viscous effects must be resolved by highly anisotropic elements aligned with the geometric boundary~\cite{baker2005mesh}. Classical mesh generation research has therefore focused on orthogonality, smoothness, and robustness of near-boundary elements. Early structured grid generation methods, including elliptic grid generation and Poisson-equation-based formulations, provided mathematically controlled mechanisms for improving boundary orthogonality~\cite{thompson1987elliptic,sorenson1980poisson}. However, their applicability is limited for complex CAD geometries with intricate topology, sharp features, and concave-convex transitions. For such configurations, unstructured hybrid meshes are more flexible, typically combining prismatic or hexahedral boundary-layer elements near the wall with tetrahedral elements in the remaining volume~\cite{eller2016automated,wang2016hybrid}.
+High-quality boundary-layer meshes are essential in computational fluid dynamics (CFD) and engineering simulations because near-wall viscous effects must be resolved by highly anisotropic elements aligned with the geometric boundary~\cite{baker2005mesh}. Classical mesh generation research has therefore focused on orthogonality, smoothness, and robustness of near-boundary elements. Early structured grid generation methods, including elliptic grid generation and Poisson-equation-based formulations, provided mathematically controlled mechanisms for improving boundary orthogonality~\cite{thompson1987elliptic,sorenson1980poisson}. However, their applicability is limited for complex CAD geometries with intricate topology, sharp features, and concave-convex transitions. For such configurations, unstructured hybrid meshes are more flexible, typically combining prismatic or hexahedral boundary-layer elements near the wall with tetrahedral elements in the remaining volume~\cite{eller2016automated,wang2016hybrid}.
 
-In unstructured boundary-layer meshing, the construction of a smooth and reliable marching-normal field is a central difficulty. Existing methods can be broadly divided into global and local strategies. Global methods usually formulate the marching direction field through PDE-governed or variational models, such as Laplacian, Eikonal, level-set, harmonic-field, or energy-minimization formulations~\cite{zheng2018bem,wang2008eikonal,xia2010levelset,zhu2021harmonic,dyedov2009variational}. These methods propagate boundary information into the volume in a mathematically coherent manner and can improve global smoothness and intersection avoidance. Nevertheless, they are often computationally expensive for large-scale surface meshes, and excessive global smoothing may suppress local CAD features that are important for boundary-layer fidelity. Local advancing-layer methods, in contrast, update extrusion directions layer by layer using neighborhood-based smoothing, heuristic corrections, or local quality functions~\cite{roget2020minimum,wang2016hybrid,eller2016automated}. These methods are efficient and flexible, but their dependence on local decisions can lead to accumulated directional errors, incomplete layers, degraded orthogonality, or invalid elements in high-curvature and concave regions.
+In unstructured boundary-layer meshing, the construction of a smooth and reliable marching-normal field is a central difficulty. Existing methods can be broadly divided into global and local strategies. Global methods usually formulate the marching direction field through partial-differential-equation (PDE)-governed or variational models, such as Laplacian, Eikonal, level-set, harmonic-field, or energy-minimization formulations~\cite{zheng2018bem,wang2008eikonal,xia2010levelset,zhu2021harmonic,dyedov2009variational}. These methods propagate boundary information into the volume in a mathematically coherent manner and can improve global smoothness and intersection avoidance. Nevertheless, they are often computationally expensive for large-scale surface meshes, and excessive global smoothing may suppress local CAD features that are important for boundary-layer fidelity. Local advancing-layer methods, in contrast, update extrusion directions layer by layer using neighborhood-based smoothing, heuristic corrections, or local quality functions~\cite{roget2020minimum,wang2016hybrid,eller2016automated}. These methods are efficient and flexible, but their dependence on local decisions can lead to accumulated directional errors, incomplete layers, degraded orthogonality, or invalid elements in high-curvature and concave regions.
 
 \subsection{\label{sec:rw_learning_mesh}Learning-Based and Boundary-Informed Mesh Generation}
 Recent advances in machine learning have introduced new possibilities for automated mesh generation~\cite{lei2024survey}. Supervised neural approaches have been used to predict node advancement directions or local grid sizes from existing mesh data~\cite{lu2022ann}, while reinforcement-learning-based methods formulate mesh generation as a sequential decision-making problem~\cite{kino2022drl}. Physics-informed and boundary-informed neural formulations provide another direction by embedding geometric or physical constraints into the loss function or the network output~\cite{raissi2019pinn,sun2020physicsconstrained}. These approaches are attractive for mesh generation because they can combine data-driven representation capacity with hard or soft geometric constraints.
 
-Ye et al. proposed AnisoMeshNet, a boundary-informed neural network framework for generating 2D semi-structured boundary-layer meshes~\cite{anisoMeshNet}. Their method constructs a K-nearest-neighbor-based geometric prior and trains a neural network to learn a smooth correction field under boundary constraints. This work indicates that neural fields can serve as flexible interpolators for boundary-driven mesh generation. However, most existing learning-based methods remain limited to structured grids or 2D settings, rely on preexisting mesh data, or do not fully address the generation of high-quality 3D anisotropic prismatic boundary layers over complex CAD geometries. Our work follows the boundary-informed philosophy but extends it to 3D anisotropic mesh generation by coupling a Global Geometric Guidance Field with a learned residual growth-direction field.
+For boundary-layer mesh generation, artificial intelligence (AI) is particularly useful when it is applied to specific stages of the layer-growth process rather than used to replace the complete meshing pipeline. A key example is the construction of the marching or growth-direction field that controls the layer-by-layer extrusion of near-wall nodes. In conventional advancing-layer methods, this field is commonly derived from surface normals and then modified by local smoothing, heuristic correction, or quality-based adjustment. Although such procedures are efficient, they may be sensitive to sharp curvature variations, concave regions, and irregular surface triangulations. Small directional errors generated near the wall can be repeatedly amplified during layer advancement, leading to distorted prism edges, local depressions, degraded orthogonality, or interrupted layers. Lu et al. introduced an artificial-neural-network-based isotropic/anisotropic hybrid grid generation technique for viscous-flow simulations, demonstrating that neural models can be integrated into anisotropic mesh generation workflows to improve automation and reduce manual intervention~\cite{lu2022ann}. Kino and Obayashi further explored an agent-based mesh generator using deep reinforcement learning for flow analysis, showing that learning-based agents can participate in sequential meshing decisions~\cite{kino2022drl}. These studies indicate the potential of AI-assisted meshing, but they do not explicitly formulate the boundary-layer growth direction as a continuous geometry-constrained field over the near-wall computational domain.
+
+Ye et al. proposed AnisoMeshNet, a boundary-informed neural network framework for generating 2D semi-structured boundary-layer meshes~\cite{anisoMeshNet}. Their method constructs a K-nearest-neighbor-based geometric prior and trains a neural network to learn a smooth correction field under boundary constraints. This work is important because it shifts the learning target from direct mesh-coordinate prediction to boundary-driven field correction, which is more consistent with the geometric nature of boundary-layer growth. However, existing learning-based boundary-layer methods remain mainly limited to 2D or semi-structured settings, and their representation capacity for complex 3D CAD geometries is still insufficient. In particular, the robust prediction of locally adaptive but smooth growth directions in high-curvature and concave-convex regions remains an open problem. Our work follows the boundary-informed philosophy but extends it to 3D anisotropic mesh generation by coupling a Global Geometric Guidance Field with a learned residual growth-direction field.
 
 \subsection{\label{sec:rw_hashgrid}Neural Field Representations and Multiresolution Hash Encoding}
 Neural implicit representations provide a compact framework for modeling continuous geometric or physical fields. Early works such as Occupancy Networks and DeepSDF showed that neural networks can represent 3D shapes as continuous occupancy or signed-distance functions~\cite{mescheder2019occupancy,park2019deepsdf}, while NeRF further demonstrated the expressive capability of coordinate-based MLPs for continuous 3D scene representation~\cite{mildenhall2020nerf}. However, standard coordinate-based MLPs are known to exhibit spectral bias, meaning that they tend to learn low-frequency components more easily than high-frequency spatial variations~\cite{rahaman2019spectral}. This limitation is problematic for CAD-derived boundary-layer meshing, where sharp curvature changes, local concave-convex transitions, and thin near-wall structures must be accurately represented. Fourier feature mappings and sinusoidal representation networks were proposed to improve the ability of MLPs to capture high-frequency signals, showing that suitable coordinate encodings and activation functions can substantially enhance fine-scale spatial representation~\cite{tancik2020fourier,sitzmann2020siren}.
@@ -397,23 +409,24 @@ In our work, multiresolution HashGrid encoding is used not for radiance-field re
 \begin{figure}
     \includegraphics[width=0.5\textwidth]{figs/6new/pip.pdf}
     \caption{\label{fig:pip}
-    Pipeline of 3D Anisotropic Mesh Generation.}
+    Pipeline of the proposed 3D anisotropic boundary-layer mesh
+generation framework.}
 \end{figure}
-Our paper proposes an automated framework for generating 3D anisotropic, semi-structured boundary layer meshes. 
-Diverging from the conventional paradigm of global Partial Differential Equation (PDE) solvers, this framework adopts a neural field generation approach driven by boundary information. 
-This section outlines the complete, highly automated workflow for generating 3D anisotropic meshes for specific geometries.
+This work presents an automated framework for generating 3D anisotropic, semi-structured boundary layer meshes. 
+Diverging from the conventional paradigm of global PDE solvers, this framework adopts a neural field generation approach driven by boundary information. 
+This section outlines the automated workflow for generating 3D anisotropic meshes for specific geometries.
 An overview of the proposed pipeline is presented in Fig. \ref{fig:pip}.
 \begin{enumerate}
-    \item \textbf{3D Surface Parsing and Spatial Discretization:}Read a 3D volume mesh file containing a single boundary layer, and utilize spatial volume mesh generation alongside curvature-weight-driven surface sampling to generate the set of physical spatial sampling points for subsequent neural network training.
-    \item \textbf{Construction of the Global Geometric Guidance Field (GGGF):}By leveraging KD-Tree acceleration coupled with local barycentric coordinate interpolation, a robust Global Geometric Guidance Field is constructed within the computational domain. This field provides high-quality geometric priors to guide the neural network training.
-    \item \textbf{Training of the Multiresolution Boundary-Constrained Neural Field (MBCNF):}We construct a boundary-informed neural field equipped with a multiresolution HashGrid encoder to predict the corrective growth direction over the 3D computational domain. Each spatial point is first normalized within the geometry-dependent bounding box and encoded by a hierarchy of learnable HashGrid levels, allowing the network to efficiently capture localized CAD features such as sharp curvature variations and concave-convex transitions. The concatenated multiscale HashGrid features are then decoded by a lightweight MLP to produce a residual correction field.
+    \item \textbf{3D Surface Parsing and Spatial Discretization:} Read a 3D volume mesh file containing a single boundary layer, and utilize spatial volume mesh generation alongside curvature-weight-driven surface sampling to generate the set of physical spatial sampling points for subsequent neural network training.
+    \item \textbf{Construction of the Global Geometric Guidance Field (GGGF):} By leveraging k-dimensional tree (KD-Tree) acceleration coupled with local barycentric coordinate interpolation, a robust Global Geometric Guidance Field is constructed within the computational domain. This field provides high-quality geometric priors to guide the neural network training.
+    \item \textbf{Training of the Multiresolution Boundary-Constrained Neural Field (MBCNF):} We construct a boundary-constrained neural field equipped with a multiresolution HashGrid encoder to predict the corrective growth direction over the 3D computational domain. Each spatial point is first normalized within the geometry-dependent bounding box and encoded by a hierarchy of learnable HashGrid levels, allowing the network to efficiently capture localized CAD features such as sharp curvature variations and concave-convex transitions. The concatenated multiscale HashGrid features are then decoded by a lightweight MLP to produce a residual correction field.
 
     To ensure that the high local capacity of the multiresolution HashGrid encoder does not introduce non-physical grid-scale perturbations, the training objective combines boundary cosine similarity with a Laplacian smoothing loss. 
     The latter acts as an explicit spatial smoothness prior and suppresses localized high-frequency microstructures that may arise from hash collisions or weakly constrained interior regions. 
     In addition, a fifth-order smootherstep interpolation kernel is adopted in the HashGrid encoder to provide $C^2$-compatible transitions across grid cells, making the encoded field better suited for second-order Laplacian regularization. 
     Finally, the learned residual field is coupled with the global geometric guidance field through a distance-dependent modulation function, so that the correction vanishes near the wall and gradually becomes active away from the boundary. 
     This formulation preserves the near-wall orthogonality constraint while enabling the combined field to provide smooth, locally adaptive boundary-layer growth directions throughout the global domain.
-    \item \textbf{High-Quality 3D Advancing Layer Generation:}The trained MBCNF is used to evaluate the residual correction field, which is combined with the GGGF to obtain the final predicted growth directions for boundary-layer extrusion. By dynamically adjusting the distance-based weighting between the learned residual correction and the geometric boundary prior, the method effectively steers the layer-by-layer extrusion of the prismatic boundary layer mesh.
+    \item \textbf{High-Quality 3D Advancing Layer Generation:} The trained MBCNF is used to evaluate the residual correction field, which is combined with the GGGF to obtain the final predicted growth directions for boundary-layer extrusion. By dynamically adjusting the distance-based weighting between the learned residual correction and the geometric boundary prior, the method effectively steers the layer-by-layer extrusion of the prismatic boundary layer mesh.
 \end{enumerate}
 
 \subsection{\label{sec:level1-3}Curvature-Driven Spatial Sampling Strategy}
@@ -439,24 +452,6 @@ To empower the neural network to effectively capture sharp and intricate geometr
 
 % The construction procedure for $\mathbf{u}_{mbcnf}$ is detailed as follows: For an arbitrary spatial point $\mathbf{p}$ located on or outside the inner boundary, a KD-Tree spatial index is employed to retrieve its $K$ nearest triangular faces on the inner boundary. We compute the exact projection of point $\mathbf{p}$ onto each respective face along with its corresponding barycentric coordinates. Subsequently, incorporating the Euclidean distances between point $\mathbf{p}$ and these $K$ adjacent faces, an Inverse Distance Weighting (IDW) scheme is applied to seamlessly fuse the discrete normal information from these faces. This procedure establishes a globally continuous initial reference field. Finally, by superimposing the corrective vector predicted by the neural network onto this initial field, the definitive growth normal vector is obtained (as formulated in Section 3.4).
 \subsection{\label{sec:level1-4}Global Geometric Guidance Field}
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.5\textwidth]{figs/net/gggf.pdf}
-    \caption{\label{fig:gggf}
-    Global Geometric Guidance Field.}
-    \end{figure}
-
-To reduce the learning burden of the neural network and to explicitly embed reliable CAD boundary information into the prediction process, we construct a Global Geometric Guidance Field (GGGF) from the inner boundary surface.
-The GGGF serves as a geometry-driven prior for the boundary-layer growth direction. Instead of requiring the neural network to infer the entire spatial direction field from sparse boundary supervision alone, this field provides an explicit reference direction derived from the surface-normal distribution of the CAD geometry.
-The neural network is therefore guided to learn only the residual correction with respect to this geometric prior, as detailed in the subsequent multiresolution boundary-constrained neural field formulation.
-
-The complete construction procedure is summarized in Algorithm~\ref{alg:gggf_procedure}.
-For an arbitrary query point $\mathbf{p}$ located on or outside the inner boundary, the method first retrieves its neighboring triangular faces on the inner surface through a spatial tree index.
-In the implementation, the number of neighboring faces is set to $K=20$.
-For each retrieved triangle, the closest projection point from $\mathbf{p}$ to the triangle is computed.
-The barycentric coordinates of this projected point are then used to interpolate the vertex normals of the corresponding triangle, yielding a local surface-normal estimate associated with that triangle.
-This triangle-wise interpolation is important for CAD-derived surface meshes because it avoids directly using discontinuous face normals and provides a smoother local estimate of the wall-normal direction.
 
 \begin{center}
     \begin{minipage}{0.96\columnwidth}
@@ -547,6 +542,23 @@ This triangle-wise interpolation is important for CAD-derived surface meshes bec
     \end{minipage}
 \end{center}
 
+    
+To reduce the learning burden of the neural network and to explicitly embed reliable CAD boundary information into the prediction process, we construct a Global Geometric Guidance Field (GGGF) from the inner boundary surface.
+The GGGF serves as a geometry-driven prior for the boundary-layer growth direction. Instead of requiring the neural network to infer the entire spatial direction field from sparse boundary supervision alone, this field provides an explicit reference direction derived from the surface-normal distribution of the CAD geometry.
+The neural network is therefore guided to learn only the residual correction with respect to this geometric prior, as detailed in the subsequent multiresolution boundary-constrained neural field formulation.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\textwidth]{figs/net/gggf.pdf}
+    \caption{\label{fig:gggf}
+    Global Geometric Guidance Field.}
+    \end{figure}
+The complete construction procedure is summarized in Algorithm~\ref{alg:gggf_procedure}.
+For an arbitrary query point $\mathbf{p}$ located on or outside the inner boundary, the method first retrieves its neighboring triangular faces on the inner surface through a spatial tree index.
+In the implementation, the number of neighboring faces is set to $K=20$.
+For each retrieved triangle, the closest projection point from $\mathbf{p}$ to the triangle is computed.
+The barycentric coordinates of this projected point are then used to interpolate the vertex normals of the corresponding triangle, yielding a local surface-normal estimate associated with that triangle.
+This triangle-wise interpolation is important for CAD-derived surface meshes because it avoids directly using discontinuous face normals and provides a smoother local estimate of the wall-normal direction.
+
 
 Let $\mathbf{q}_{i}$ denote the closest projection of $\mathbf{p}$ onto the $i$-th neighboring triangle, and let $d_i=\|\mathbf{p}-\mathbf{q}_{i}\|_2$ be the corresponding projection distance. The interpolated unit normal obtained from the barycentric coordinates on this triangle is denoted as $\mathbf{n}_{i}(\mathbf{p})$. The final guidance direction is obtained by inverse-distance weighting:
 \begin{equation}
@@ -584,7 +596,7 @@ These hierarchical HashGrid levels decompose the spatial representation into mul
 
 In our implementation, the HashGrid encoder contains 16 resolution levels, with two trainable feature channels at each level.
 For each level, the eight neighboring lattice vertices of the query point are indexed through a spatial hash function, and the interpolated features from all levels are concatenated into a compact 32-dimensional multiscale descriptor.
-This descriptor is then decoded by a lightweight MLP with two 64-neuron hidden layers and SiLU activations to predict a residual correction vector.
+This descriptor is then decoded by a lightweight MLP with two 64-neuron hidden layers and sigmoid linear unit (SiLU, Swish) activations to predict a residual correction vector.
 By transferring most of the local geometric representation burden from the decoder to the multiresolution HashGrid levels, the proposed architecture captures complex local geometric features without requiring an excessively deep global MLP.
 
 To prevent hash-induced numerical oscillations, the HashGrid-encoded neural field is further regularized by a smoothness-aware formulation.
@@ -608,7 +620,7 @@ Higher-order smoothstep kernels could provide stronger smoothness, but they woul
 Therefore, the fifth-order smootherstep is selected as a balanced interpolation scheme: it suppresses grid-boundary artifacts and derivative discontinuities while preserving the local representational capacity required for complex CAD boundary-layer mesh generation.
 
 The decoded residual field is not used directly as an unconstrained growth direction.
-Instead, the final growth-direction prediction is re-parameterized as a boundary-informed combination of the geometric prior and the learned residual correction, in which the learned correction is coupled with the Global Geometric Guidance Field:
+Instead, the final growth-direction prediction is re-parameterized as a boundary-constrained combination of the geometric prior and the learned residual correction, in which the learned correction is coupled with the Global Geometric Guidance Field:
     \begin{equation}
         \mathbf{u}_{pred}(\mathbf{p}) =
         \gamma \mathbf{u}_{gggf}(\mathbf{p}) +
@@ -683,7 +695,7 @@ where $\mathcal{L}_{in}$ and $\mathcal{L}_{out}$ denote the inner- and outer-bou
     where $\mathbf{p}^{in}_i$ denotes the $i$-th inner-boundary sample, $\mathbf{n}^{in}_i$ is the corresponding target wall-normal vector, and $\epsilon$ is a small numerical constant. This term is assigned the dominant weight in training because the first few boundary layers are highly sensitive to the accuracy of the wall-normal direction. Preserving near-wall orthogonality is therefore treated as the primary geometric requirement.
 
     The outer-boundary loss constrains the composite predicted direction at the outer boundary.
-    Unlike the inner-boundary term, this loss is applied to the boundary-informed field obtained by combining the Global Geometric Guidance Field with the neural residual correction:
+    Unlike the inner-boundary term, this loss is applied to the boundary-constrained field obtained by combining the Global Geometric Guidance Field with the neural residual correction:
     \begin{equation}
         \mathbf{u}_{pred}(\mathbf{p})
         =
@@ -753,7 +765,7 @@ where $\mathcal{L}_{in}$ and $\mathcal{L}_{out}$ denote the inner- and outer-bou
     The use of this loss is particularly important for the multiresolution HashGrid encoder. Although the HashGrid encoder provides strong local representational capacity, hash collisions and weak interior supervision may produce localized high-frequency perturbations.
     Such perturbations can accumulate during layer-by-layer mesh advancement and lead to distorted prism elements in deeper layers.
     The Laplacian smoothing loss suppresses these non-physical oscillations and encourages the residual field to vary smoothly throughout the computational domain. 
-    For GPU efficiency, this term is evaluated on mini-batches of interior samples during training.
+    For graphics processing unit (GPU) efficiency, this term is evaluated on mini-batches of interior samples during training.
 
 \subsection{\label{sec:level1-7}Advancing-Layer Method Mesh Generation}
 
@@ -800,8 +812,8 @@ Corresponding nodes between two consecutive fronts are connected to form prismat
         \textbf{Parameter} & \textbf{Value} \\
         \midrule
         \multicolumn{2}{l}{\textbf{Multiresolution HashGrid Encoder}} \\
-        Input layer neurons & 3 (3D spatial coordinates $x, y, z$)\\
-        Output layer neurons & 32 (16 levels $\times$ 2 features per level)\\
+        Input coordinate dimension & 3 (3D spatial coordinates $x, y, z$)\\
+        Output feature dimension & 32 (16 levels $\times$ 2 features per level)\\
         Weight initialization & Uniform distribution\\
         Number of hash levels ($L$) & 16 \\
         Base resolution ($N_{\min}$) & 16 \\
@@ -813,7 +825,7 @@ Corresponding nodes between two consecutive fronts are connected to form prismat
         Input layer neurons&32 (Concatenated multiresolution HashGrid features)\\
         Hidden layers& 2 layers (64, 64 neurons)\\
         Output layer neurons& 3 (residual correction vector)\\
-        Activation function & SiLU (Swish)\\
+        Activation function & SiLU\\
         Weight initialization& Kaiming uniform \\
         \midrule
         \multicolumn{2}{l}{\textbf{Training Hyperparameters}} \\
@@ -829,7 +841,7 @@ Corresponding nodes between two consecutive fronts are connected to form prismat
         Number of outer boundary points & 500 \\
         % $K$-nearest neighbors & 20 \\
         % Exponential decay rate & 20.0 \\
-        Device  & NVIDIA RTX 3050Ti GPU / CPU (fallback) \\
+        Device  & NVIDIA RTX 3050Ti GPU / CPU fallback \\
         \midrule
         \multicolumn{2}{l}{\textbf{Loss Function Weights}} \\
         Inner boundary weight ($\lambda_{\text{bc\_inner}}$) & 1.0 \\
@@ -845,7 +857,7 @@ Corresponding nodes between two consecutive fronts are connected to form prismat
 \end{table*}
 
 
-All models were implemented in PyTorch and trained on an NVIDIA RTX 3050Ti GPU (with CPU fallback capability). The proposed neural network architecture consists of two tightly coupled components: a multiresolution HashGrid encoder and a Tiny MLP decoder. Specifically, the HashGrid encoder takes 3D spatial coordinates ($x, y, z$) as input and maps them into a 32-dimensional concatenated feature vector using 16 HashGrid levels, with two feature dimensions at each level. This encoded multiresolution feature vector is subsequently fed into the input layer of the Tiny MLP. The Tiny MLP comprises two hidden layers with 64 neurons each and utilizes the SiLU (Swish) activation function to predict the 3D residual correction vector. 
+All models were implemented in PyTorch and trained on an NVIDIA RTX 3050Ti GPU with central processing unit (CPU) fallback capability. The proposed neural network architecture consists of two tightly coupled components: a multiresolution HashGrid encoder and a Tiny MLP decoder. Specifically, the HashGrid encoder takes 3D spatial coordinates ($x, y, z$) as input and maps them into a 32-dimensional concatenated feature vector using 16 HashGrid levels, with two feature dimensions at each level. This encoded multiresolution feature vector is subsequently fed into the input layer of the Tiny MLP. The Tiny MLP comprises two hidden layers with 64 neurons each and utilizes the SiLU activation function to predict the 3D residual correction vector. 
 The core hyperparameters, including loss weights and mesh generation settings, are summarized in Table \ref{tab:hyperparameters}.
 
 Key parameters for the framework were set as follows:
@@ -869,7 +881,7 @@ In this ablation study, the compared loss formulations are applied to the bounda
 With this notation, the three compared boundary-direction losses can be expressed in a consistent form.
 
 As shown in Fig. \ref{fig:angleloss_losscurve}, the top row compares the generated prismatic boundary-layer meshes, while the bottom row reports the corresponding training convergence histories. The results indicate that directly constraining angular consistency is essential for obtaining stable and physically meaningful boundary-layer growth directions.
-\begin{figure*}[t]
+\begin{figure*}[!t]
     \centering
 
     \begin{subfigure}[b]{0.31\textwidth}
@@ -1079,9 +1091,9 @@ Overall, the visual comparison and convergence behavior demonstrate that the bou
         & \textbf{Max.} & \textbf{Min.} & \textbf{Ave.} 
         & \textbf{Max.} & \textbf{Min.} & \textbf{Ave.} \\
         \midrule
-        model1  & 0.9714 & 0.9512 & 0.9612 & 0.2319 & 0.3120 & 0.2712 & 0.9718 & 0.9500 & 0.9620 & 0.2319 & 0.3100 & 0.2700 \\
-        model2  & 0.9142 & 0.8900 & 0.9021 & 0.3360 & 0.4200 & 0.3780 & 0.9141 & 0.8880 & 0.9010 & 0.3360 & 0.4180 & 0.3770 \\
-        model3  & 0.9866 & 0.9700 & 0.9783 & 0.1670 & 0.2500 & 0.2085 & 0.9870 & 0.9710 & 0.9790 & 0.1662 & 0.2480 & 0.2071 \\
+        model1  & 1.0000 & 0.0000 & 0.9277 & 1.0000 & 0.0000 & 0.2646 & 1.0000 & 0.0000 & 0.9345 & 1.0000 & 0.0003 & 0.2570 \\
+        model2  & 1.0000 & 0.0000 & 0.9525 & 1.0000 & 0.0002 & 0.2624 & 1.0000 & 0.0000 & 0.9568 & 1.0000 & 0.0003 & 0.2576 \\
+        model3  & 0.9997 & 0.0059 & 0.8609 & 0.9125 & 0.0442 & 0.2713 & 0.9998 & 0.0014 & 0.8625 & 0.9125 & 0.0442 & 0.2686 \\
         \bottomrule
     \end{tabular}
 \end{table*}
@@ -1192,7 +1204,8 @@ To investigate the impact of the multiresolution HashGrid encoder on complex geo
 
 \begin{table*}[t]
     \centering
-    \caption{Comparison of Average mesh quality between MLP baseline and HashGrid method for model2.}
+    \caption{Distribution of orthogonal quality and equiangle skewness
+    for the MLP baseline and the HashGrid method on model2.}
     \label{tab:mesh_quality_comparison_smooth}
     \renewcommand{\arraystretch}{1.15}
     \begin{tabular}{c c c c c c c c c c}
@@ -1225,6 +1238,56 @@ This difference is mainly attributed to the spectral bias of MLPs as global func
 In contrast, the multiresolution HashGrid encoder provides localized and multiscale spatial features, partially decoupling the memorization of local geometric details from the MLP decoder. This enables the network to capture spatial variations at different scales more effectively. As a result, the HashGrid-encoded neural field provides more accurate local direction predictions in complex CAD boundary-layer regions, suppresses the propagation of local errors across layers, and produces boundary-layer meshes with more stable quality distributions.
 
 As shown in Table \ref{tab:mesh_quality_comparison_smooth}, the quantitative analysis further supports the visual observations. For orthogonal quality, 89.43\% of the elements generated by the HashGrid method fall within the highest-quality interval of \(0.9\)--\(1.0\), compared with 75.10\% for the MLP baseline. In the lower orthogonal-quality intervals, the MLP baseline generally contains a larger fraction of elements. For equiangle skewness, the HashGrid method has a larger proportion of elements in the low-skewness intervals, whereas the MLP baseline shows higher proportions in several medium-to-high skewness intervals. These results are consistent with the local equiangle-skewness maps and demonstrate that the multiresolution HashGrid encoder improves both orthogonality and element-shape quality, thereby enhancing the robustness of boundary-layer mesh generation in complex local geometries.
+
+\begin{figure*}[t]
+    \centering
+    \begin{subfigure}[b]{0.47\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/calculate/cl_new.png}
+        \caption{Proposed mesh: \(C_l\)}
+        \label{fig:flow_validation_cl_proposed}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.47\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/calculate/cd_new.png}
+        \caption{Proposed mesh: \(C_d\)}
+        \label{fig:flow_validation_cd_proposed}
+    \end{subfigure}
+
+    \vspace{0.6em}
+
+    \begin{subfigure}[b]{0.47\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/calculate/pw_cl.png}
+        \caption{Pointwise mesh: \(C_l\)}
+        \label{fig:flow_validation_cl_pointwise}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.47\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/calculate/pw_cd.png}
+        \caption{Pointwise mesh: \(C_d\)}
+        \label{fig:flow_validation_cd_pointwise}
+    \end{subfigure}
+
+    \caption{Convergence histories of aerodynamic coefficients obtained using the proposed mesh and the Pointwise mesh.}
+    \label{fig:flow_validation}
+\end{figure*}
+
+\subsubsection{\label{sec:level3-4}Numerical Validation of the Generated Boundary-Layer Meshes}
+
+To further evaluate the practical applicability of the generated boundary-layer meshes in downstream flow simulation, we conducted a numerical validation using the proposed mesh and a reference mesh generated by Pointwise under the same computational setting. The convergence histories of the lift coefficient \(C_l\) and drag coefficient \(C_d\) are shown in Fig. \ref{fig:flow_validation}. For both meshes, the aerodynamic coefficients pass through an initial transient stage and then converge to stable plateau values. The \(C_l\) curves obtained from the proposed mesh and the Pointwise mesh exhibit highly similar convergence trends and final steady levels, indicating that the learned boundary-layer growth field preserves the near-wall resolution required for stable aerodynamic-force prediction. The \(C_d\) histories also show consistent stabilization after the initial adjustment, with no persistent oscillation or divergence observed for the proposed mesh.
+
+These results demonstrate that the proposed boundary-constrained HashGrid neural-field framework not only improves geometric mesh-quality metrics but also produces boundary-layer meshes suitable for practical flow computations. Compared with the Pointwise-generated mesh, the proposed mesh yields comparable convergence behavior for both lift and drag coefficients, suggesting that the neural-field-guided advancing-layer process can generate numerically stable anisotropic prismatic layers for aerodynamic simulation. This validation provides additional evidence that the proposed method can serve as a reliable automated alternative for CAD-derived boundary-layer mesh generation.
+
+\section{\label{sec:conclusion}Conclusion}
+
+This paper presented a boundary-constrained multiresolution HashGrid neural-field framework for automated anisotropic boundary-layer mesh generation over complex CAD-derived geometries. The proposed method reformulates boundary-layer growth-direction prediction as a geometry-guided residual learning problem. A Global Geometric Guidance Field (GGGF) is first constructed from CAD boundary information through nearest-face search, barycentric normal interpolation, and inverse-distance fusion. This field provides a stable wall-normal geometric prior and reduces the burden of learning a full spatial direction field from sparse boundary supervision alone.
+
+The multiresolution HashGrid encoder further improves the local representational capacity of the neural field. Compared with a conventional MLP representation, the HashGrid structure better captures localized geometric variations, sharp curvature changes, and concave-convex transitions that commonly occur in complex boundary-layer domains. The boundary-constrained formulation couples the learned residual with the GGGF through a distance-dependent modulation function, forcing the residual correction to vanish near the wall and thereby preserving near-wall orthogonality. Away from the wall, the residual field is gradually activated to improve geometric adaptability. In addition, the Laplacian smoothing loss regularizes the spatial variation of the residual field and suppresses hash-induced high-frequency perturbations, improving the continuity and robustness of the advancing-layer process.
+
+Current limitations remain. First, although the proposed framework has been evaluated against representative neural baselines, a systematic comparison with mature industrial boundary-layer mesh generators has not yet been conducted. Second, the current validation is still limited in terms of test geometries and outer-boundary construction strategies, which may affect the generality of the observed performance. Third, the robustness of the method remains insufficient in extremely narrow gaps and near sharp re-entrant corners, where strong geometric confinement can lead to rapidly varying growth directions and increased risk of layer distortion. Future work will focus on more complex industrial-scale three-dimensional models, more diverse outer-boundary configurations, systematic comparisons with established mesh generation software, and improved quality-driven correction strategies for challenging concave and near-contact regions.
 
 % \begin{table}
 % \caption{\label{tab:table1}This is a narrow table which fits into a
@@ -1540,6 +1603,18 @@ As shown in Table \ref{tab:mesh_quality_comparison_smooth}, the quantitative ana
 % \end{eqnarray}
 % \end{subequations}
 % They turn out to be Eqs.~(\ref{appa}), (\ref{appb}), and (\ref{appc}).
+
+\section*{Conflict of Interest}
+
+The authors have no conflicts to disclose.
+
+\section*{Author Contributions}
+
+Hongfei Ye: Conceptualization, methodology, and prototype development. Jinkai Li: Writing--original draft, experimental implementation, and data analysis. Ruipeng Zhang: Experimental implementation and validation. Qiwei Zhan: Resources. Jianjun Chen: Resources and supervision.
+
+\section*{Data Availability Statement}
+
+The data that support the findings of this study are available from the corresponding author upon reasonable request.
 
 % \clearpage
 \bibliography{references}% Produces the bibliography via BibTeX.
