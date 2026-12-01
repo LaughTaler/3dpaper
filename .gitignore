@@ -1,0 +1,33 @@
+# Build output
+/build/
+/01_Main_Manuscript_IJNMF.pdf
+/01_Main_Manuscript_IJNMF.pag
+
+# LaTeX intermediates; do not ignore PDF figure assets.
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.lof
+*.lot
+*.out
+*.run.xml
+*.synctex
+*.synctex.gz
+*.toc
+*.loa
+*.idx
+*.ilg
+*.ind
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.bak
+*.bkp
+*.swp
+*~

@@ -1,0 +1,1632 @@
+% !TEX root = ./01_Main_Manuscript_IJNMF.tex
+\providecommand{\reserveinserts}[1]{}
+\documentclass[AMA,Times1COL]{WileyNJDv5}
+
+\usepackage{amsmath,amssymb}
+\usepackage{bm}
+\usepackage{subcaption}
+\usepackage{enumitem}
+
+\graphicspath{{./}}
+\renewcommand{\thealgorithm}{\arabic{algorithm}}
+\algrenewcommand\algorithmicrequire{\textbf{Input:}}
+\algrenewcommand\algorithmicensure{\textbf{Output:}}
+\makeatletter
+\algrenewcommand\ALG@beginalgorithmic{\normalfont\normalsize}
+\makeatother
+\providecommand{\STATE}{\State}
+\providecommand{\FOR}[1]{\For{#1}}
+\providecommand{\ENDFOR}{\EndFor}
+\providecommand{\RETURN}{\Return}
+
+\setlist[itemize]{leftmargin=*, itemindent=0pt}
+\setlist[enumerate]{leftmargin=*, itemindent=0pt}
+
+\articletype{Research Article}
+\journal{International Journal for Numerical Methods in Fluids}
+\volume{00}
+\copyyear{2026}
+\startpage{1}
+\raggedbottom
+% 添加这一行：禁用 \bibdata 写入
+
+\begin{document}
+
+% 彻底禁用参考文献功能
+% \preprint{AIP/123-QED}
+
+\title{Boundary-constrained multiresolution HashGrid neural fields for anisotropic boundary-layer mesh generation}
+
+\author[1,2]{Hongfei Ye}
+\author[1,2]{Jinkai Li}
+\author[1,2]{Ruipeng Zhang}
+\author[3]{Qiwei Zhan}
+\author[1,2]{Jianjun Chen}
+
+\authormark{YE \textsc{et al.}}
+\titlemark{HashGrid neural fields for BL meshes}
+
+\address[1]{\orgdiv{School of Aeronautics and Astronautics}, \orgname{Zhejiang University}, \orgaddress{\city{Hangzhou}, \country{China}}}
+\address[2]{\orgdiv{State Key Laboratory of CAD\&CG}, \orgname{Zhejiang University}, \orgaddress{\city{Hangzhou}, \country{China}}}
+\address[3]{\orgdiv{Key Laboratory of Advanced Micro/Nano Electronic Devices and Smart Systems of Zhejiang Province}, \orgname{Innovative Institute of Electromagnetic Information and Electronic Integration, College of Information Science and Electronic Engineering, Zhejiang University}, \orgaddress{\city{Hangzhou}, \country{China}}}
+
+\corres{Jianjun Chen, School of Aeronautics and Astronautics, Zhejiang University, Hangzhou, China. \email{chenjj@zju.edu.cn}}
+
+\abstract[Abstract]{The automated generation of high-quality anisotropic boundary-layer meshes remains a challenging problem for complex three-dimensional computer-aided design (CAD) geometries.
+Conventional advancing-layer and partial-differential-equation (PDE)-based smoothing methods rely heavily on hand-crafted normal-field construction or global field solves, which may become inefficient or unstable in regions with sharp curvature variations and concave-convex transitions.
+This paper presents a boundary-constrained neural framework for generating three-dimensional (3D) anisotropic prismatic boundary-layer meshes.
+The proposed method first constructs a Global Geometric Guidance Field (GGGF) from the CAD boundary using nearest-face search, barycentric normal interpolation, and inverse-distance fusion, providing a robust geometric prior for near-wall growth directions.
+A Multiresolution Boundary-Constrained Neural Field (MBCNF) equipped with a HashGrid encoder is then trained to learn a residual correction field over the computational domain.
+The final growth-direction field is obtained by coupling the GGGF with the learned residual through a distance-dependent modulation function, retaining near-wall geometric guidance while allowing adaptive correction away from the boundary.
+To reduce oscillatory residual corrections, the training objective combines boundary cosine losses with a finite-difference Laplacian regularizer on the residual field; a fifth-order interpolation kernel supports the regularity of the encoded residual representation.
+The learned field is finally used to guide an advancing-layer procedure for prismatic mesh extrusion.
+Experiments on complex 3D geometries demonstrate that the proposed framework improves local geometric fidelity, directional smoothness, and boundary-layer mesh quality compared with baseline loss functions and conventional multilayer perceptron (MLP) representations.}
+
+\keywords{anisotropic mesh generation; boundary-layer mesh; neural fields; multiresolution HashGrid; CAD geometry; advancing-layer method}
+
+\maketitle
+
+\section{\label{sec:introduction}Introduction}
+High-quality mesh generation is a fundamental prerequisite for reliable numerical simulation in computer-aided engineering. In viscous-flow and near-wall dominated problems, the mesh must contain highly anisotropic boundary-layer elements aligned with the wall-normal direction in order to resolve steep physical gradients while keeping the total element count manageable~\cite{baker2005mesh}. For complex computer-aided design (CAD)-derived configurations, this requirement is commonly addressed by hybrid meshes, where prismatic or hexahedral layers are generated near solid boundaries and the remaining volume is filled with unstructured elements~\cite{eller2016automated,wang2016hybrid}. Despite decades of development, the robust and automated construction of high-quality boundary-layer meshes remains difficult, particularly when the geometry contains sharp curvature changes, narrow gaps, concave-convex transitions, or multi-scale surface features.
+
+A key technical bottleneck in boundary-layer mesh generation is the construction of the growth-direction field that guides layer extrusion. Traditional methods typically rely on either global field construction or local smoothing. Global methods, including Laplacian, Eikonal, level-set, harmonic-field, and variational formulations, propagate boundary information into the computational domain in a mathematically coherent manner~\cite{zheng2018bem,wang2008eikonal,xia2010levelset,zhu2021harmonic,dyedov2009variational}. These methods can improve global smoothness, but they often require expensive numerical solves and may over-smooth local CAD features that are essential for preserving geometric fidelity. Local advancing-layer methods are computationally efficient and flexible, but their layer-by-layer decisions can accumulate directional errors, resulting in poor orthogonality, local depressions, interrupted layers, or invalid elements in geometrically sensitive regions~\cite{roget2020minimum,eller2016automated}.
+
+Recent advances in learning-based mesh generation suggest that neural networks can provide a flexible alternative for representing geometric fields~\cite{lei2024survey}. Boundary-informed neural formulations are particularly relevant to boundary-layer meshing because the wall-normal constraint is not merely a soft preference but a geometric requirement that should be enforced near the boundary~\cite{raissi2019pinn,sun2020physicsconstrained,anisoMeshNet}. However, directly learning a complete three-dimensional (3D) growth-direction field with a conventional coordinate-based multilayer perceptron (MLP) is not ideal for complex CAD geometries. Standard MLPs tend to exhibit spectral bias, making them inefficient in representing localized high-frequency geometric variations~\cite{rahaman2019spectral}. Although Fourier features and sinusoidal representations improve high-frequency modeling~\cite{tancik2020fourier,sitzmann2020siren}, recent graphics research has shown that explicit or semi-explicit spatial feature structures can provide substantially stronger local representation capacity and faster convergence~\cite{yu2022plenoxels,sun2022dvgo,chen2022tensorf,muller2022instantngp}.
+
+Motivated by these observations, this paper proposes a boundary-constrained neural framework for automated 3D anisotropic boundary-layer mesh generation. Instead of asking the neural network to infer the entire direction field from sparse boundary supervision, we first construct a Global Geometric Guidance Field (GGGF) from the inner CAD boundary. The GGGF is obtained through nearest-face search, barycentric interpolation of vertex normals, and inverse-distance fusion, thereby providing a stable geometric prior for boundary-layer growth. A Multiresolution Boundary-Constrained Neural Field (MBCNF) is then trained to predict a residual correction field. The residual is encoded by a multiresolution HashGrid representation, which provides local capacity for sharp curvature variations and concave-convex transitions. The final prediction is formulated as a boundary-constrained composite field, where a distance-dependent modulation function suppresses the learned residual near the wall and gradually activates it away from the boundary.
+
+The proposed formulation addresses boundary consistency, local geometric adaptability, and residual-field regularity. The inner-boundary cosine loss aligns the residual with wall-normal directions, while the outer-boundary loss aligns the composite field with reference extrusion directions supplied by the input layer. A finite-difference Laplacian loss regularizes the residual at sampled interior points. In addition, a fifth-order smootherstep interpolation kernel supports regularity of the HashGrid residual representation. These mechanisms do not establish global smoothness of the composite field or its normalized advancing direction. The composite field is used to drive an advancing-layer procedure that generates anisotropic prismatic boundary-layer meshes.
+
+The main contributions of this work are summarized as follows. First, we introduce a boundary-constrained neural framework for 3D anisotropic prismatic boundary-layer mesh generation over complex CAD geometries. Second, we construct a GGGF that embeds robust surface-normal information into the learning process and reduces the burden of neural field approximation. Third, we develop a HashGrid-encoded MBCNF with distance-modulated residual prediction, enabling local geometric expressiveness while retaining near-wall geometric guidance. Fourth, we incorporate boundary cosine supervision and Laplacian smoothing regularization to improve directional consistency and suppress nonphysical local perturbations. Finally, experiments and ablation studies demonstrate the effectiveness of the proposed components in improving mesh regularity, local quality, and robustness in complex geometric regions.
+
+% \section{\label{sec:level1}First-level heading:\protect\\ The line
+% break was forced \lowercase{via} \textbackslash\textbackslash}
+
+% This sample document demonstrates proper use of REV\TeX~4.1 (and
+% \LaTeXe) in manuscripts prepared for submission to AIP
+% journals. Further information can be found in the documentation included in the distribution or available at
+% \url{http://authors.aip.org} and in the documentation for 
+% REV\TeX~4.1 itself.
+
+% When commands are referred to in this example file, they are always
+% shown with their required arguments, using normal \TeX{} format. In
+% this format, \verb+#1+, \verb+#2+, etc. stand for required
+% author-supplied arguments to commands. For example, in
+% \verb+\section{#1}+ the \verb+#1+ stands for the title text of the
+% author's section heading, and in \verb+\title{#1}+ the \verb+#1+
+% stands for the title text of the paper.
+
+% Line breaks in section headings at all levels can be introduced using
+% \textbackslash\textbackslash. A blank input line tells \TeX\ that the
+% paragraph has ended. 
+
+% \subsection{\label{sec:level2}Second-level heading: Formatting}
+
+% This file may be formatted in both the \texttt{preprint} (the default) and
+% \texttt{reprint} styles; the latter format may be used to 
+% mimic final journal output. Either format may be used for submission
+% purposes; however, for peer review and production, AIP will format the
+% article using the \texttt{preprint} class option. Hence, it is
+% essential that authors check that their manuscripts format acceptably
+% under \texttt{preprint}. Manuscripts submitted to AIP that do not
+% format correctly under the \texttt{preprint} option may be delayed in
+% both the editorial and production processes.
+
+% The \texttt{widetext} environment will make the text the width of the
+% full page, as on page~\pageref{eq:wideeq}. (Note the use the
+% \verb+\pageref{#1}+ to get the page number right automatically.) The
+% width-changing commands only take effect in \texttt{twocolumn}
+% formatting. It has no effect if \texttt{preprint} formatting is chosen
+% instead.
+
+% \subsubsection{\label{sec:level3}Third-level heading: Citations and Footnotes}
+
+% Citations in text refer to entries in the Bibliography;
+% they use the commands \verb+\cite{#1}+ or \verb+\onlinecite{#1}+. 
+% Because REV\TeX\ uses the \verb+natbib+ package of Patrick Daly, 
+% its entire repertoire of commands are available in your document;
+% see the \verb+natbib+ documentation for further details.
+% The argument of \verb+\cite+ is a comma-separated list of \emph{keys};
+% a key may consist of letters and numerals. 
+
+% By default, citations are numerical; \cite{feyn54} author-year citations are an option. 
+% To give a textual citation, use \verb+\onlinecite{#1}+: (Refs.~\onlinecite{witten2001,epr,Bire82}). 
+% REV\TeX\ ``collapses'' lists of consecutive numerical citations when appropriate. 
+% REV\TeX\ provides the ability to properly punctuate textual citations in author-year style;
+% this facility works correctly with numerical citations only with \texttt{natbib}'s compress option turned off. 
+% To illustrate, we cite several together \cite{feyn54,witten2001,epr,Berman1983}, 
+% and once again (Refs.~\onlinecite{epr,feyn54,Bire82,Berman1983}). 
+% Note that, when numerical citations are used, the references were sorted into the same order they appear in the bibliography. 
+
+% A reference within the bibliography is specified with a \verb+\bibitem{#1}+ command,
+% where the argument is the citation key mentioned above. 
+% \verb+\bibitem{#1}+ commands may be crafted by hand or, preferably,
+% generated by using Bib\TeX. 
+% The AIP styles for REV\TeX~4 include Bib\TeX\ style files
+% \verb+aipnum.bst+ and \verb+aipauth.bst+, appropriate for
+% numbered and author-year bibliographies,
+% respectively. 
+% REV\TeX~4 will automatically choose the style appropriate for 
+% the document's selected class options: the default is numerical, and
+% you obtain the author-year style by specifying a class option of \verb+author-year+.
+
+% This sample file demonstrates a simple use of Bib\TeX\ 
+% via a \verb+\bibliography+ command referencing the \verb+aipsamp.bib+ file.
+% Running Bib\TeX\ (in this case \texttt{bibtex
+% aipsamp}) after the first pass of \LaTeX\ produces the file
+% \verb+aipsamp.bbl+ which contains the automatically formatted
+% \verb+\bibitem+ commands (including extra markup information via
+% \verb+\bibinfo+ commands). If not using Bib\TeX, the
+% \verb+thebibiliography+ environment should be used instead.
+
+% \paragraph{Fourth-level heading is run in.}%
+% Footnotes are produced using the \verb+\footnote{#1}+ command. 
+% Numerical style citations put footnotes into the 
+% bibliography\footnote{Automatically placing footnotes into the bibliography requires using BibTeX to compile the bibliography.}.
+% Author-year and numerical author-year citation styles (each for its own reason) cannot use this method. 
+% Note: due to the method used to place footnotes in the bibliography, \emph{you
+% must re-run BibTeX every time you change any of your document's
+% footnotes}. 
+
+% \section{Math and Equations}
+% Inline math may be typeset using the \verb+$+ delimiters. Bold math
+% symbols may be achieved using the \verb+bm+ package and the
+% \verb+\bm{#1}+ command it supplies. For instance, a bold $\alpha$ can
+% be typeset as \verb+$\bm{\alpha}$+ giving $\bm{\alpha}$. Fraktur and
+% Blackboard (or open face or double struck) characters should be
+% typeset using the \verb+\mathfrak{#1}+ and \verb+\mathbb{#1}+ commands
+% respectively. Both are supplied by the \texttt{amssymb} package. For
+% example, \verb+$\mathbb{R}$+ gives $\mathbb{R}$ and
+% \verb+$\mathfrak{G}$+ gives $\mathfrak{G}$
+
+% In \LaTeX\ there are many different ways to display equations, and a
+% few preferred ways are noted below. Displayed math will center by
+% default. Use the class option \verb+fleqn+ to flush equations left.
+
+% Below we have numbered single-line equations, the most common kind: 
+% \begin{eqnarray}
+% \chi_+(p)\alt{\bf [}2|{\bf p}|(|{\bf p}|+p_z){\bf ]}^{-1/2}
+% \left(
+% \begin{array}{c}
+% |{\bf p}|+p_z\\
+% px+ip_y
+% \end{array}\right)\;,
+% \\
+% \left\{%
+%  \openone234567890abc123\alpha\beta\gamma\delta1234556\alpha\beta
+%  \frac{1\sum^{a}_{b}}{A^2}%
+% \right\}%
+% \label{eq:one}.
+% \end{eqnarray}
+% Note the open one in Eq.~(\ref{eq:one}).
+
+% Not all numbered equations will fit within a narrow column this
+% way. The equation number will move down automatically if it cannot fit
+% on the same line with a one-line equation:
+% \begin{equation}
+% \left\{
+%  ab12345678abc123456abcdef\alpha\beta\gamma\delta1234556\alpha\beta
+%  \frac{1\sum^{a}_{b}}{A^2}%
+% \right\}.
+% \end{equation}
+
+% When the \verb+\label{#1}+ command is used [cf. input for
+% Eq.~(\ref{eq:one})], the equation can be referred to in text without
+% knowing the equation number that \TeX\ will assign to it. Just
+% use \verb+\ref{#1}+, where \verb+#1+ is the same name that used in
+% the \verb+\label{#1}+ command.
+
+% Unnumbered single-line equations can be typeset
+% using the \verb+\[+, \verb+\]+ format:
+% \[g^+g^+ \rightarrow g^+g^+g^+g^+ \dots ~,~~q^+q^+\rightarrow
+% q^+g^+g^+ \dots ~. \]
+
+% \subsection{Multiline equations}
+
+% Multiline equations are obtained by using the \verb+eqnarray+
+% environment.  Use the \verb+\nonumber+ command at the end of each line
+% to avoid assigning a number:
+% \begin{eqnarray}
+% {\cal M}=&&ig_Z^2(4E_1E_2)^{1/2}(l_i^2)^{-1}
+% \delta_{\sigma_1,-\sigma_2}
+% (g_{\sigma_2}^e)^2\chi_{-\sigma_2}(p_2)\nonumber\\
+% &&\times
+% [\epsilon_jl_i\epsilon_i]_{\sigma_1}\chi_{\sigma_1}(p_1),
+% \end{eqnarray}
+% \begin{eqnarray}
+% \sum \vert M^{\text{viol}}_g \vert ^2&=&g^{2n-4}_S(Q^2)~N^{n-2}
+%         (N^2-1)\nonumber \\
+%  & &\times \left( \sum_{i<j}\right)
+%   \sum_{\text{perm}}
+%  \frac{1}{S_{12}}
+%  \frac{1}{S_{12}}
+%  \sum_\tau c^f_\tau~.
+% \end{eqnarray}
+% \textbf{Note:} Do not use \verb+\label{#1}+ on a line of a multiline
+% equation if \verb+\nonumber+ is also used on that line. Incorrect
+% cross-referencing will result. Notice the use \verb+\text{#1}+ for
+% using a Roman font within a math environment.
+
+% To set a multiline equation without \emph{any} equation
+% numbers, use the \verb+\begin{eqnarray*}+,
+% \verb+\end{eqnarray*}+ format:
+% \begin{eqnarray*}
+% \sum \vert M^{\text{viol}}_g \vert ^2&=&g^{2n-4}_S(Q^2)~N^{n-2}
+%         (N^2-1)\\
+%  & &\times \left( \sum_{i<j}\right)
+%  \left(
+%   \sum_{\text{perm}}\frac{1}{S_{12}S_{23}S_{n1}}
+%  \right)
+%  \frac{1}{S_{12}}~.
+% \end{eqnarray*}
+% To obtain numbers not normally produced by the automatic numbering,
+% use the \verb+\tag{#1}+ command, where \verb+#1+ is the desired
+% equation number. For example, to get an equation number of
+% (\ref{eq:mynum}),
+% \begin{equation}
+% g^+g^+ \rightarrow g^+g^+g^+g^+ \dots ~,~~q^+q^+\rightarrow
+% q^+g^+g^+ \dots ~. \tag{2.6$'$}\label{eq:mynum}
+% \end{equation}
+
+% A few notes on \verb=\tag{#1}=. \verb+\tag{#1}+ requires
+% \texttt{amsmath}. The \verb+\tag{#1}+ must come before the
+% \verb+\label{#1}+, if any. The numbering set with \verb+\tag{#1}+ is
+% \textit{transparent} to the automatic numbering in REV\TeX{};
+% therefore, the number must be known ahead of time, and it must be
+% manually adjusted if other equations are added. \verb+\tag{#1}+ works
+% with both single-line and multiline equations. \verb+\tag{#1}+ should
+% only be used in exceptional case - do not use it to number all
+% equations in a paper.
+
+% Enclosing single-line and multiline equations in
+% \verb+\begin{subequations}+ and \verb+\end{subequations}+ will produce
+% a set of equations that are ``numbered'' with letters, as shown in
+% Eqs.~(\ref{subeq:1}) and (\ref{subeq:2}) below:
+% \begin{subequations}
+% \label{eq:whole}
+% \begin{equation}
+% \left\{
+%  abc123456abcdef\alpha\beta\gamma\delta1234556\alpha\beta
+%  \frac{1\sum^{a}_{b}}{A^2}
+% \right\},\label{subeq:1}
+% \end{equation}
+% \begin{eqnarray}
+% {\cal M}=&&ig_Z^2(4E_1E_2)^{1/2}(l_i^2)^{-1}
+% (g_{\sigma_2}^e)^2\chi_{-\sigma_2}(p_2)\nonumber\\
+% &&\times
+% [\epsilon_i]_{\sigma_1}\chi_{\sigma_1}(p_1).\label{subeq:2}
+% \end{eqnarray}
+% \end{subequations}
+% Putting a \verb+\label{#1}+ command right after the
+% \verb+\begin{subequations}+, allows one to
+% reference all the equations in a subequations environment. For
+% example, the equations in the preceding subequations environment were
+% Eqs.~(\ref{eq:whole}).
+
+% \subsubsection{Wide equations}
+% The equation that follows is set in a wide format, i.e., it spans
+% across the full page. The wide format is reserved for long equations
+% that cannot be easily broken into four lines or less:
+% \begin{widetext}
+% \begin{equation}
+% {\cal R}^{(\text{d})}=
+%  g_{\sigma_2}^e
+%  \left(
+%    \frac{[\Gamma^Z(3,21)]_{\sigma_1}}{Q_{12}^2-M_W^2}
+%   +\frac{[\Gamma^Z(13,2)]_{\sigma_1}}{Q_{13}^2-M_W^2}
+%  \right)
+%  + x_WQ_e
+%  \left(
+%    \frac{[\Gamma^\gamma(3,21)]_{\sigma_1}}{Q_{12}^2-M_W^2}
+%   +\frac{[\Gamma^\gamma(13,2)]_{\sigma_1}}{Q_{13}^2-M_W^2}
+%  \right)\;. \label{eq:wideeq}
+% \end{equation}
+% \end{widetext}
+% This is typed to show the output is in wide format.
+% (Since there is no input line between \verb+\equation+ and
+% this paragraph, there is no paragraph indent for this paragraph.)
+\section{\label{sec:related_work}Related Work}
+The proposed method lies at the intersection of anisotropic boundary-layer mesh generation, boundary-informed neural field modeling, and efficient local geometric representation. This section first reviews classical boundary-layer meshing methods with emphasis on marching-normal construction, then discusses recent learning-based and boundary-informed mesh generation strategies, and finally summarizes neural field representations and multiresolution hash encoding, which provide the representational basis for the proposed growth-direction field.
+
+\subsection{\label{sec:rw_boundary_layer}Boundary-Layer Mesh Generation}
+High-quality boundary-layer meshes are essential in computational fluid dynamics (CFD) and engineering simulations because near-wall viscous effects must be resolved by highly anisotropic elements aligned with the geometric boundary~\cite{baker2005mesh}. Classical mesh generation research has therefore focused on orthogonality, smoothness, and robustness of near-boundary elements. Early structured grid generation methods, including elliptic grid generation and Poisson-equation-based formulations, provided mathematically controlled mechanisms for improving boundary orthogonality~\cite{thompson1987elliptic,sorenson1980poisson}. However, their applicability is limited for complex CAD geometries with intricate topology, sharp features, and concave-convex transitions. For such configurations, unstructured hybrid meshes are more flexible, typically combining prismatic or hexahedral boundary-layer elements near the wall with tetrahedral elements in the remaining volume~\cite{eller2016automated,wang2016hybrid}.
+
+In unstructured boundary-layer meshing, the construction of a smooth and reliable marching-normal field is a central difficulty. Existing methods can be broadly divided into global and local strategies. Global methods usually formulate the marching direction field through partial-differential-equation (PDE)-governed or variational models, such as Laplacian, Eikonal, level-set, harmonic-field, or energy-minimization formulations~\cite{zheng2018bem,wang2008eikonal,xia2010levelset,zhu2021harmonic,dyedov2009variational}. These methods propagate boundary information into the volume in a mathematically coherent manner and can improve global smoothness and intersection avoidance. Nevertheless, they are often computationally expensive for large-scale surface meshes, and excessive global smoothing may suppress local CAD features that are important for boundary-layer fidelity. Local advancing-layer methods, in contrast, update extrusion directions layer by layer using neighborhood-based smoothing, heuristic corrections, or local quality functions~\cite{roget2020minimum,wang2016hybrid,eller2016automated}. These methods are efficient and flexible, but their dependence on local decisions can lead to accumulated directional errors, incomplete layers, degraded orthogonality, or invalid elements in high-curvature and concave regions.
+
+\subsection{\label{sec:rw_learning_mesh}Learning-Based and Boundary-Informed Mesh Generation}
+Recent advances in machine learning have introduced new possibilities for automated mesh generation~\cite{lei2024survey}. Supervised neural approaches have been used to predict node advancement directions or local grid sizes from existing mesh data~\cite{lu2022ann}, while reinforcement-learning-based methods formulate mesh generation as a sequential decision-making problem~\cite{kino2022drl}. Physics-informed and boundary-informed neural formulations provide another direction by embedding geometric or physical constraints into the loss function or the network output~\cite{raissi2019pinn,sun2020physicsconstrained}. These approaches are attractive for mesh generation because they can combine data-driven representation capacity with hard or soft geometric constraints.
+
+For boundary-layer mesh generation, artificial intelligence (AI) is particularly useful when it is applied to specific stages of the layer-growth process rather than used to replace the complete meshing pipeline. A key example is the construction of the marching or growth-direction field that controls the layer-by-layer extrusion of near-wall nodes. In conventional advancing-layer methods, this field is commonly derived from surface normals and then modified by local smoothing, heuristic correction, or quality-based adjustment. Although such procedures are efficient, they may be sensitive to sharp curvature variations, concave regions, and irregular surface triangulations. Small directional errors generated near the wall can be repeatedly amplified during layer advancement, leading to distorted prism edges, local depressions, degraded orthogonality, or interrupted layers. Lu et al. introduced an artificial-neural-network-based isotropic/anisotropic hybrid grid generation technique for viscous-flow simulations, demonstrating that neural models can be integrated into anisotropic mesh generation workflows to improve automation and reduce manual intervention~\cite{lu2022ann}. Kino and Obayashi further explored an agent-based mesh generator using deep reinforcement learning for flow analysis, showing that learning-based agents can participate in sequential meshing decisions~\cite{kino2022drl}. These studies indicate the potential of AI-assisted meshing, but they do not explicitly formulate the boundary-layer growth direction as a continuous geometry-constrained field over the near-wall computational domain.
+
+Ye et al. proposed AnisoMeshNet, a boundary-informed neural network framework for generating 2D semi-structured boundary-layer meshes~\cite{anisoMeshNet}. Their method constructs a K-nearest-neighbor-based geometric prior and trains a neural network to learn a smooth correction field under boundary constraints. This work is important because it shifts the learning target from direct mesh-coordinate prediction to boundary-driven field correction, which is more consistent with the geometric nature of boundary-layer growth. However, existing learning-based boundary-layer methods remain mainly limited to 2D or semi-structured settings, and their representation capacity for complex 3D CAD geometries is still insufficient. In particular, the robust prediction of locally adaptive but smooth growth directions in high-curvature and concave-convex regions remains an open problem. Our work follows the boundary-informed philosophy but extends it to 3D anisotropic mesh generation by coupling a Global Geometric Guidance Field with a learned residual growth-direction field.
+
+\subsection{\label{sec:rw_hashgrid}Neural Field Representations and Multiresolution Hash Encoding}
+Neural implicit representations provide a compact framework for modeling continuous geometric or physical fields. Early works such as Occupancy Networks and DeepSDF showed that neural networks can represent 3D shapes as continuous occupancy or signed-distance functions~\cite{mescheder2019occupancy,park2019deepsdf}, while NeRF further demonstrated the expressive capability of coordinate-based MLPs for continuous 3D scene representation~\cite{mildenhall2020nerf}. However, standard coordinate-based MLPs are known to exhibit spectral bias, meaning that they tend to learn low-frequency components more easily than high-frequency spatial variations~\cite{rahaman2019spectral}. This limitation is problematic for CAD-derived boundary-layer meshing, where sharp curvature changes, local concave-convex transitions, and thin near-wall structures must be accurately represented. Fourier feature mappings and sinusoidal representation networks were proposed to improve the ability of MLPs to capture high-frequency signals, showing that suitable coordinate encodings and activation functions can substantially enhance fine-scale spatial representation~\cite{tancik2020fourier,sitzmann2020siren}.
+
+A major trend in graphics and geometry processing is to combine neural networks with explicit or semi-explicit spatial feature structures. Sparse voxel fields, PlenOctrees, Plenoxels, DVGO, and TensoRF demonstrate that learnable grid or tensor features can significantly improve training efficiency and local representation capacity compared with purely global MLPs~\cite{liu2020nsvf,yu2021plenoctrees,yu2022plenoxels,sun2022dvgo,chen2022tensorf}. Instant-NGP further introduced multiresolution hash encoding, where trainable feature vectors are stored in compact hash tables across multiple grid resolutions~\cite{muller2022instantngp}. This representation achieves strong local expressiveness with low memory cost, while the multiresolution hierarchy helps resolve ambiguities caused by hash collisions. Neuralangelo later showed that multiresolution hash grids are effective for high-fidelity surface reconstruction, especially when combined with smoothness-aware regularization~\cite{li2023neuralangelo}.
+
+In our work, multiresolution HashGrid encoding is used not for radiance-field rendering but for learning a smooth growth-direction field for CAD-derived anisotropic boundary-layer mesh generation. Compared with a conventional MLP, the HashGrid encoder provides stronger local capacity for sharp curvature variations and localized CAD features. To avoid nonphysical grid-scale perturbations introduced by high-capacity hash features, the learned residual field is coupled with the Global Geometric Guidance Field and regularized by a Laplacian smoothing loss. This formulation combines boundary consistency, local geometric expressiveness, and spatial smoothness, making it suitable for robust 3D prismatic boundary-layer mesh generation.
+
+\section{\label{sec:level1}Methodology}
+% \protect\\ 
+% The line
+% break was forced \lowercase{via} \textbackslash\textbackslash}
+\subsection{\label{sec:level1-2}Pipeline of 3D Anisotropic Mesh Generation}
+\begin{figure}
+    \centering
+    \includegraphics[width=1\textwidth]{figs/6new/pip.pdf}
+    \caption{\label{fig:pip}
+    Pipeline of the proposed 3D anisotropic boundary-layer mesh
+generation framework.}
+\end{figure}
+This work presents an automated framework for generating 3D anisotropic, semi-structured boundary layer meshes. 
+Diverging from the conventional paradigm of global PDE solvers, this framework adopts a neural field generation approach driven by boundary information. 
+This section outlines the automated workflow for generating 3D anisotropic meshes for specific geometries.
+An overview of the proposed pipeline is presented in Fig. \ref{fig:pip}.
+\begin{enumerate}
+    \item \textbf{3D Surface Parsing and Spatial Discretization:} Read a single-layer prismatic volume mesh to extract the inner and outer surfaces and their vertex correspondence. Apply a common translation and uniform scale to both surfaces, then use spatial volume discretization and curvature-weighted sampling to construct the training points in the normalized geometry space.
+    \item \textbf{Construction of the Global Geometric Guidance Field (GGGF):} By leveraging k-dimensional tree (KD-Tree) acceleration coupled with local barycentric coordinate interpolation, a robust Global Geometric Guidance Field is constructed within the computational domain. This field provides high-quality geometric priors to guide the neural network training.
+    \item \textbf{Training of the Multiresolution Boundary-Constrained Neural Field (MBCNF):} We construct a boundary-constrained neural field equipped with a multiresolution HashGrid encoder to predict the corrective growth direction over the 3D computational domain. Each uniformly normalized geometry point is mapped internally to unit-cube encoding coordinates and encoded by a hierarchy of learnable HashGrid levels, allowing the network to represent localized CAD features such as sharp curvature variations and concave-convex transitions. The concatenated multiscale HashGrid features are then decoded by a lightweight MLP to produce a residual correction field.
+
+    The training objective combines separate inner- and outer-boundary cosine losses with a finite-difference Laplacian loss on the learned residual.
+    The latter penalizes oscillatory residual corrections at sampled interior points.
+    In addition, a fifth-order smootherstep interpolation kernel is adopted in the HashGrid encoder to provide $C^2$-compatible transitions across grid cells, making the encoded field better suited for second-order Laplacian regularization. 
+    Finally, the learned residual field is coupled with the global geometric guidance field through a distance-dependent modulation function, so that the correction is attenuated near the wall and gradually becomes active away from the boundary.
+    The combined field provides locally adaptive boundary-layer growth
+directions, while the regularizer controls the second-order
+finite-difference variation of the learned residual at sampled points.
+    \item \textbf{High-Quality 3D Advancing Layer Generation:} The trained MBCNF is used to evaluate the residual correction field, which is combined with the GGGF to obtain the final predicted growth directions for boundary-layer extrusion. By dynamically adjusting the distance-based weighting between the learned residual correction and the geometric boundary prior, the method effectively steers the layer-by-layer extrusion of the prismatic boundary layer mesh.
+\end{enumerate}
+
+Before constructing the training samples, the inner and outer surfaces
+are transformed using the same translation and uniform scale. Let
+$\mathbf X$ denote an input-coordinate position. The center and scale
+are computed from the axis-aligned bounding box of the inner surface:
+\begin{equation}
+\begin{aligned}
+\mathbf c &=\frac{\mathbf X_{\min}^{\mathrm{in}}
+                  +\mathbf X_{\max}^{\mathrm{in}}}{2},\\
+s &=\left\|\mathbf X_{\max}^{\mathrm{in}}
+                 -\mathbf X_{\min}^{\mathrm{in}}\right\|_2,\\
+\mathbf p &=\frac{\mathbf X-\mathbf c}{s},
+\qquad \mathbf X=\mathbf c+s\mathbf p.
+\end{aligned}
+\label{eq:rev-global-coordinates}
+\end{equation}
+The same $\mathbf c$ and $s$ are applied to both surfaces. Throughout
+the geometric-field construction and residual-field evaluation,
+$\mathbf p$ denotes a position in this uniformly normalized geometry
+space. Projection distances, sampling offsets, and finite-difference
+steps are evaluated in this space. A normalized length
+$\ell_{\mathrm{norm}}$ corresponds to an input-coordinate length
+$\ell_{\mathrm{input}}=s\ell_{\mathrm{norm}}$.
+
+The input single-layer prismatic mesh supplies a correspondence
+between the inner and outer surface vertices. For each wedge,
+the first and last three vertices define the inner and outer
+triangular faces, respectively, with corresponding vertex pairs.
+Let $\mathbf X_j$ and $\mathbf Y_j$ denote a corresponding inner
+and outer vertex in input coordinates. For a nondegenerate pair,
+the vertex reference direction is
+\begin{equation}
+\mathbf t_j=\frac{\mathbf Y_j-\mathbf X_j}{
+                  \|\mathbf Y_j-\mathbf X_j\|_2}.
+\label{eq:rev-vertex-reference}
+\end{equation}
+These vectors represent the reference extrusion directions supplied
+by the input layer. They are distinct from geometric normals
+recomputed on the outer surface.
+
+For a sampled point $\mathbf p$ on an outer triangle, let
+$\beta_a(\mathbf p)$, $a=1,2,3$, be its barycentric coordinates.
+The interpolated reference and the outer-boundary target are
+\begin{equation}
+\begin{aligned}
+\mathbf r_{\mathrm{out}}(\mathbf p)
+ &=\sum_{a=1}^{3}\beta_a(\mathbf p)\mathbf t_a,\\
+\mathbf n^{\mathrm{out}}(\mathbf p)
+ &=\mathcal N_{\mathrm{out}}\!\left(
+            \mathbf r_{\mathrm{out}}(\mathbf p)\right).
+\end{aligned}
+\label{eq:rev-outer-target}
+\end{equation}
+The numerical target-normalization operator is
+\begin{equation}
+\mathcal N_{\mathrm{out}}(\mathbf v)=
+\begin{cases}
+\mathbf v/\|\mathbf v\|_2,
+  &\|\mathbf v\|_2\geq\varepsilon_{\mathrm{out}},\\
+\mathbf v,&\|\mathbf v\|_2<\varepsilon_{\mathrm{out}},
+\end{cases}
+\qquad\varepsilon_{\mathrm{out}}=10^{-8}.
+\label{eq:rev-target-normalization}
+\end{equation}
+At the vertex-construction stage, an edge whose input-coordinate
+norm is at most $10^{-8}$ is assigned the fallback vector $(0,0,1)$.
+These numerical safeguards do not imply that all interpolated
+targets have unit magnitude.
+
+\subsection{\label{sec:level1-3}Curvature-Driven Spatial Sampling Strategy}
+To empower the neural network to effectively capture sharp and intricate geometric features, and to synergize with the subsequent Laplacian smoothing loss function, a comprehensive non-uniform spatial sampling mechanism is established.
+    
+    The sampling procedure begins with the discretization of the physical domain.
+    Utilizing the tetrahedral tessellation techniques provided by the TetGen library, a discrete point sequence is generated within the annular domain ($\Omega$) bounded by the inner and outer boundaries. Concurrently, a hierarchical point distribution is imposed along the wall-normal direction according to the final boundary-layer growth parameters, including the first-layer thickness, growth rate, and total number of layers. Specifically, sampling points are placed at selected cumulative layer heights along the inner-surface normals, so that they cover the entire boundary-layer growth region used in the subsequent advancing-layer generation. This domain-wide coverage provides effective supervision for the neural field throughout the extrusion region, enabling the network to learn appropriate growth-direction vectors at different wall-normal distances and to produce stable vector predictions during the complete boundary-layer growth process.
+    
+    After the spatial point set is constructed, geometric singularities are identified to guide non-uniform sampling.
+    Regions exhibiting drastic geometric variations are identified by evaluating the discrete curvature. For the target sampling point sets located on the inner boundary and within the annular physical domain $\Omega$, this curvature is assessed utilizing the normal vector set $\mathbf{N}_{adj}$ from their $k$ adjacent faces (for spatial points within $\Omega$, the adjacent faces are determined via mapping to the nearest inner boundary).
+    
+    The detected geometric variation is then converted into an importance weight for probabilistic sampling.
+    As shown in the formula \ref{eq:sampling_weight}, a sampling weight $W_i$ is defined to quantitatively represent these geometric singularities. During the subsequent sampling phase for the point sets on the inner boundary and within the domain $\Omega$, a probabilistic sampling strategy is executed based on these computed weights.
+    \begin{equation}
+        W_i = 1.0 - \min_{n \in N_{\text{adj}}} (\mathbf{n} \cdot \mathbf{n}_{\text{ref}}) + \epsilon
+    \label{eq:sampling_weight}
+    \end{equation}
+    A regularization constant is incorporated into the formulation to strictly prevent zero weights, thereby ensuring comprehensive sampling coverage across the entire global domain.
+
+    Finally, the outer boundary is handled separately. A uniform sampling approach is adopted for this boundary to maintain the baseline geometric constraints.
+% \subsection{\label{sec:level2}Global Geometric Guidance Field}
+% To alleviate the training burden on the neural network, we construct a Multiresolution Boundary-Constrained Neural Field (MBCNF), denoted as $\mathbf{u}_{mbcnf}$, which is intrinsically defined by the normal vectors of the inner boundary ($\mathbf{n}_{inner}$). This field dynamically modulates the strength of spatial constraints via a distance function $f(d)$. Specifically, it imposes a strong orthogonal prior in the near-wall region to guarantee the quality of the generated boundary layer. Conversely, in the far-field region, it serves as a baseline field that couples with the residual field predicted by the neural network to asymptotically approach the target direction of the outer boundary. This formulation bypasses the necessity for the model to approximate complex geometric manifold features from scratch. Instead, it casts the prediction objective into a residual learning paradigm, wherein the neural network is solely tasked with learning and predicting the local residuals between the geometric prior field and the target field.
+
+% The construction procedure for $\mathbf{u}_{mbcnf}$ is detailed as follows: For an arbitrary spatial point $\mathbf{p}$ located on or outside the inner boundary, a KD-Tree spatial index is employed to retrieve its $K$ nearest triangular faces on the inner boundary. We compute the exact projection of point $\mathbf{p}$ onto each respective face along with its corresponding barycentric coordinates. Subsequently, incorporating the Euclidean distances between point $\mathbf{p}$ and these $K$ adjacent faces, an Inverse Distance Weighting (IDW) scheme is applied to seamlessly fuse the discrete normal information from these faces. This procedure establishes a globally continuous initial reference field. Finally, by superimposing the corrective vector predicted by the neural network onto this initial field, the definitive growth normal vector is obtained (as formulated in Section 3.4).
+\subsection{\label{sec:level1-4}Global Geometric Guidance Field}
+
+\begin{algorithm}[htbp]
+    \caption{Construction of the Global Geometric Guidance Field}
+    \label{alg:gggf_procedure}
+    \begin{algorithmic}[1]
+        \Require Inner boundary mesh $\mathcal{M}_{in}=(V,F)$, vertex normals $\mathcal{N}_v$, and query points $P$
+        \Statex \hspace{\algorithmicindent}Neighbor count $K$ and numerical constant $\epsilon$
+        \Ensure Distances $D=\{d(\mathbf{p}_i)\}_{i=1}^{N_p}$
+        \Statex \hspace{\algorithmicindent}Guidance field $U_{GGGF}=\{\mathbf{u}_{gggf}(\mathbf{p}_i)\}_{i=1}^{N_p}$
+        \Statex
+        \State Build a triangle search tree $\mathcal{T}$ for the faces of $\mathcal{M}_{in}$
+        \For{each query point $\mathbf{p}_i\in P$}
+            \State $\{T_{i,k}\}_{k=1}^{K}\gets\operatorname{KNN}(\mathcal{T},\mathbf{p}_i,K)$
+            \If{fewer than $K$ faces are returned}
+                \State Pad the candidate set with the last valid face
+            \EndIf
+            \For{$k=1,\ldots,K$}
+                \State $\mathbf{q}_{i,k}\gets\Pi_{T_{i,k}}(\mathbf{p}_i)$; \quad
+                $d_{i,k}\gets\|\mathbf{p}_i-\mathbf{q}_{i,k}\|_2$
+                \State $\boldsymbol{\beta}_{i,k}\gets\operatorname{Barycentric}(\mathbf{q}_{i,k},T_{i,k})$
+                \State $\mathbf{n}_{i,k}\gets\operatorname{normalize}\!\left(\sum_{\ell=1}^{3}\beta_{i,k}^{\ell}\mathbf{n}_{i,k}^{\ell},\epsilon\right)$
+            \EndFor
+            \State $\widetilde{w}_{i,k}\gets(d_{i,k}+\epsilon)^{-1}$; \quad
+            $w_{i,k}\gets\widetilde{w}_{i,k}/\sum_{m=1}^{K}\widetilde{w}_{i,m}$
+            \State $d(\mathbf{p}_i)\gets\sum_{k=1}^{K}w_{i,k}d_{i,k}$
+            \State $\mathbf{u}_{gggf}(\mathbf{p}_i)\gets
+            \operatorname{normalize}\!\left(\sum_{k=1}^{K}w_{i,k}\mathbf{n}_{i,k},\epsilon\right)$
+        \EndFor
+        \State \Return $D$ and $U_{GGGF}=\{\mathbf{u}_{gggf}(\mathbf{p}_i)\}_{i=1}^{N_p}$
+    \end{algorithmic}
+\end{algorithm}
+
+    
+To reduce the learning burden of the neural network and to explicitly embed reliable CAD boundary information into the prediction process, we construct a Global Geometric Guidance Field (GGGF) from the inner boundary surface, as illustrated in Fig.~\ref{fig:gggf}.
+The GGGF serves as a geometry-driven prior for the boundary-layer growth direction. Instead of requiring the neural network to infer the entire spatial direction field from sparse boundary supervision alone, this field provides an explicit reference direction derived from the surface-normal distribution of the CAD geometry.
+The neural network is therefore guided to learn only the residual correction with respect to this geometric prior, as detailed in the subsequent multiresolution boundary-constrained neural field formulation.
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figs/net/gggf.pdf}
+    \caption{Construction of the Global Geometric Guidance Field from neighboring CAD surface triangles, barycentrically interpolated normals, and inverse-distance fusion.}
+    \label{fig:gggf}
+\end{figure}
+The complete construction procedure is summarized in Algorithm~\ref{alg:gggf_procedure}.
+For an arbitrary query point $\mathbf{p}$ located on or outside the inner boundary, the method first retrieves its neighboring triangular faces on the inner surface through a spatial tree index.
+In the implementation, the number of neighboring faces is set to $K=20$.
+For each retrieved triangle, the closest projection point from $\mathbf{p}$ to the triangle is computed.
+The barycentric coordinates of this projected point are then used to interpolate the vertex normals of the corresponding triangle, yielding a local surface-normal estimate associated with that triangle.
+This triangle-wise interpolation is important for CAD-derived surface meshes because it avoids directly using discontinuous face normals and provides a smoother local estimate of the wall-normal direction.
+
+
+Let $\mathbf{q}_{i}$ denote the closest projection of $\mathbf{p}$ onto the $i$-th neighboring triangle, and let $d_i=\|\mathbf{p}-\mathbf{q}_{i}\|_2$ be the corresponding projection distance. The interpolated unit normal obtained from the barycentric coordinates on this triangle is denoted as $\mathbf{n}_{i}(\mathbf{p})$. The final guidance direction is obtained by inverse-distance weighting:
+\begin{equation}
+    w_i(\mathbf{p}) =
+    \frac{(d_i+\epsilon)^{-1}}
+    {\sum_{j=1}^{K}(d_j+\epsilon)^{-1}},
+    \label{eq:gggf_weight}
+\end{equation}
+\begin{equation}
+    \mathbf{u}_{gggf}(\mathbf{p}) =
+    \frac{\sum_{i=1}^{K} w_i(\mathbf{p}) \mathbf{n}_{i}(\mathbf{p})}
+    {\left\|\sum_{i=1}^{K} w_i(\mathbf{p}) \mathbf{n}_{i}(\mathbf{p})\right\|_2+\epsilon}.
+    \label{eq:gggf_normal}
+\end{equation}
+The distance variable used by the subsequent boundary modulation is computed consistently as the weighted projection distance:
+\begin{equation}
+    d(\mathbf{p}) = \sum_{i=1}^{K} w_i(\mathbf{p}) d_i .
+    \label{eq:gggf_distance}
+\end{equation}
+Compared with a single nearest-face projection, this $K$-neighbor inverse-distance fusion is less sensitive to local triangulation irregularities or isolated noisy faces, while still preserving the local geometric characteristics of high-curvature and concave-convex regions. As a result, the GGGF provides a stable and physically meaningful baseline direction for the subsequent neural residual learning stage.
+
+\subsection{\label{sec:level1-5}Multiresolution Boundary-Constrained Neural Field}
+
+\begin{figure*}
+    \centering
+    \includegraphics[width=1\textwidth]{figs/net/net.pdf}
+    \caption{Multiresolution Boundary-Constrained Neural Field for Anisotropic Boundary-Layer Mesh Generation}
+    \label{fig:net}
+\end{figure*}
+Traditional coordinate-based neural networks based on Multi-Layer Perceptrons (MLPs) are often limited by their inherent spectral bias, which makes them inefficient in resolving localized high-frequency geometric variations in complex CAD-derived boundary-layer domains. 
+To overcome this limitation, we introduce a Boundary-Constrained Neural Field equipped with a multiresolution HashGrid encoder. 
+Fig. \ref{fig:net} shows the overall architecture of the neural field.
+Instead of directly mapping geometry coordinates to growth directions using a deep global MLP, the proposed representation encodes each query point with a hierarchy of learnable HashGrid levels.
+The uniformly normalized geometry coordinates $\mathbf p$ are mapped
+once more to the unit cube for HashGrid feature lookup. For coordinate
+component $k\in\{1,2,3\}$, the implementation uses
+\begin{equation}
+\xi_k=\operatorname{clip}\!\left(
+ \frac{p_k-b_{\min,k}}{b_{\max,k}-b_{\min,k}+\varepsilon_{\mathrm{box}}},
+ 0,1\right),
+\qquad \varepsilon_{\mathrm{box}}=10^{-8}.
+\label{eq:rev-encoding-coordinates}
+\end{equation}
+Here $\mathbf b_{\min}$ and $\mathbf b_{\max}$ are the encoder bounds
+constructed from the combined normalized inner and outer surfaces
+with padding of $0.1$ on each side in normalized geometry coordinates. The coordinates $\boldsymbol\xi$ are used
+for feature lookup and interpolation. Geometric distances and
+finite-difference offsets continue to be defined in the uniformly
+normalized geometry space of
+Eq.~\eqref{eq:rev-global-coordinates}.
+These hierarchical HashGrid levels decompose the spatial representation into multi-scale local basis functions, thereby improving the model's ability to represent sharp curvature variations, concave-convex transitions, and other localized CAD features.
+
+In our implementation, the HashGrid encoder contains 16 resolution levels, with two trainable feature channels at each level.
+For each level, the eight neighboring lattice vertices of the query point are indexed through a spatial hash function, and the interpolated features from all levels are concatenated into a compact 32-dimensional multiscale descriptor.
+This descriptor is then decoded by a lightweight MLP with two 64-neuron hidden layers and sigmoid linear unit (SiLU, Swish) activations to predict a residual correction vector. The HashGrid decoder output $\Phi(\mathbf p;\theta)$ is not normalized before composition with the geometric prior.
+By transferring most of the local geometric representation burden from the decoder to the multiresolution HashGrid levels, the proposed architecture captures complex local geometric features without requiring an excessively deep global MLP.
+
+To reduce hash-induced numerical oscillations, the HashGrid residual field is further regularized by a finite-difference Laplacian loss.
+Although the multiresolution HashGrid encoder provides strong local representational capacity, it also requires careful regularization. As discussed in the Instant-NGP work, fine HashGrid levels inevitably involve hash collisions, where different spatial locations may share the same hash-table entry. The multiresolution HashGrid hierarchy helps the network resolve most collision-induced ambiguity during optimization, but residual collision artifacts may still appear as grid-scale microstructures or localized high-frequency perturbations. 
+In boundary-layer mesh generation, such perturbations are particularly harmful: even a small directional error in the predicted vector field can be repeatedly accumulated during layer-by-layer advancing-layer integration, leading to warped prism edges, local depressions, or degradation of orthogonality in deeper layers.
+
+The Laplacian regularizer is applied directly to the learned residual
+field $\Phi(\mathbf p;\theta)$. At sampled interior points,
+central finite differences penalize the component-wise second-order
+variation of this residual field. The geometric guidance field and
+distance modulation are evaluated separately when constructing
+$\mathbf u_{\mathrm{pred}}$. Residual regularization is intended to
+reduce oscillatory corrections; it does not by itself establish
+global smoothness of the composite field or its normalized
+advancing direction.
+
+To further make the encoded field compatible with Laplacian regularization, we replace the conventional linear interpolation used in standard HashGrid encoders with the fifth-order smootherstep kernel,
+    \begin{equation}
+        S_2(t)=6t^5-15t^4+10t^3 .
+        \label{eq:smootherstep}
+    \end{equation}
+Linear interpolation only guarantees function-value continuity and introduces first-derivative discontinuities at grid-cell boundaries, which is undesirable for a vector field constrained by a second-order differential operator.
+Cubic smoothstep improves first-order smoothness, but its second derivative remains discontinuous across cell boundaries.
+The fifth-order kernel has zero first and second derivatives at
+both endpoints. This provides transitions compatible with $C^2$
+continuity between adjacent encoding cells in the interior of
+the encoding domain.
+Together with the smooth SiLU decoder, this property supports the
+regularity of the residual representation used by the finite-difference
+regularizer. It concerns the encoded residual representation and
+does not establish global smoothness of the composite field or
+the normalized advancing direction.
+
+The decoded residual field is not used directly as an unconstrained growth direction.
+Instead, the final growth-direction prediction is re-parameterized as a boundary-constrained combination of the geometric prior and the learned residual correction, in which the learned correction is coupled with the Global Geometric Guidance Field:
+    \begin{equation}
+        \mathbf{u}_{pred}(\mathbf{p}) =
+        \gamma \mathbf{u}_{gggf}(\mathbf{p}) +
+        f(d)\Phi(\mathbf{p};\theta).
+        \label{eq:u_pred}
+    \end{equation}
+Here, $\mathbf{u}_{gggf}(\mathbf{p})$ denotes the Global Geometric Guidance Field constructed by surface-normal projection and inverse-distance interpolation, $\Phi(\mathbf{p};\theta)$ is the residual correction predicted by the HashGrid-encoded neural network, and $\gamma$ controls the contribution of the geometric prior. 
+(\(\gamma\) is set to 1.0 in all experiments)
+The distance modulation function is defined as
+    \begin{equation}
+        f(d)=1-\exp(-\alpha d),
+        \label{eq:distance_modulation}
+    \end{equation}
+where $d=d(\mathbf{p})$ is the weighted projection distance to the inner boundary computed from the GGGF construction and $\alpha$ controls the decay rate.
+
+As $d \to 0$, $f(d)$ approaches zero and suppresses the residual correction, so the composite field approaches the geometric prior. This limiting construction supplies near-wall geometric guidance.
+Away from the wall, $f(d)$ increases and allows the residual field to compensate for local deviations between the projected inner-boundary normal field and the desired outer-boundary direction.
+This formulation reduces the learning burden by shifting the prediction target from a full vector field to a residual correction, providing a locally adaptive growth-direction field with regularized residual corrections.
+
+The geometric guidance field and fused distance depend on a finite
+set of nearby surface triangles. Changes in this candidate set may
+affect their continuity. Moreover, normalization can amplify local
+directional variation when the composite vector has small magnitude.
+The formulation therefore provides residual-field regularization;
+no global continuity or nonzero-magnitude guarantee for the final
+advancing field is established here.
+
+% \subsection{\label{sec:level2}Loss Functions}
+% \begin{itemize}
+%     \item \textbf{Boundary Cosine Loss:}o quantify the directional discrepancy between the predicted vector field and the target normal vectors, a weighted cosine similarity metric is employed as the geometric boundary loss:
+%     \begin{equation}
+%         L_{BC} = \int_{\partial\Omega} \left( 1 - \frac{\mathbf{u}_{pred} \cdot \mathbf{n}_{target}}{\|\mathbf{u}_{pred}\| \|\mathbf{n}_{target}\|} \right) d\Gamma
+%     \end{equation}
+%     \item \textbf{Laplacian Smoothing Loss:}To prevent the intersection of internal field lines and the formation of singularities, thereby ensuring a seamless geometric transition of the boundary layer mesh from the inner to the outer boundary, a physical regularization term based on the finite difference operator, $\nabla^2 \mathbf{u}$, is introduced. This term rigorously enforces a spatial smoothness constraint across the vector field and is efficiently executed via large-scale parallel finite difference computations on the GPU.
+% \end{itemize}
+\subsection{\label{sec:level1-6}Loss Functions}
+
+The training objective combines boundary-direction supervision with residual-field regularization in the domain interior.
+Since the boundary-layer mesh is generated by advancing nodes along the predicted vector field, both the angular accuracy and the spatial regularity of this field directly affect the orthogonality and robustness of the resulting prismatic layers.
+The total loss is defined as
+\begin{equation}
+    \mathcal{L}_{total}
+    =
+    \lambda_{in}\mathcal{L}_{in}
+    +
+    \lambda_{out}\mathcal{L}_{out}
+    +
+    \lambda_{s}\mathcal{L}_{smooth},
+    \label{eq:total_loss}
+\end{equation}
+where $\mathcal{L}_{in}$ and $\mathcal{L}_{out}$ denote the inner- and outer-boundary cosine losses, respectively (see Fig. \ref{fig:anglelossf}),
+ and $\mathcal{L}_{smooth}$ denotes the Laplacian smoothing loss imposed on the HashGrid-encoded residual field.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.60\textwidth]{figs/net/angle.pdf}
+    \caption{\label{fig:anglelossf}
+    Inner/Outer boundary cosine loss.}
+    \end{figure}
+
+    The inner-boundary loss imposes a strong near-wall directional constraint.
+    For points sampled on the inner boundary, the residual correction predicted by the HashGrid-encoded neural network is required to align with the target inner-boundary normals.
+    This loss is written as
+    \begin{equation}
+        \mathcal{L}_{in}
+        =
+        \frac{1}{N_{in}}
+        \sum_{i=1}^{N_{in}}
+        \left(
+        1-
+        \frac{
+        \Phi(\mathbf{p}^{in}_i;\theta)\cdot \mathbf{n}^{in}_i
+        }{
+        \left\|\Phi(\mathbf{p}^{in}_i;\theta)\right\|_2
+        \left\|\mathbf{n}^{in}_i\right\|_2+\epsilon
+        }
+        \right),
+        \label{eq:loss_inner}
+    \end{equation}
+    where $\mathbf{p}^{in}_i$ denotes the $i$-th inner-boundary sample, $\mathbf{n}^{in}_i$ is the corresponding target wall-normal vector, and $\epsilon$ is a small numerical constant. This term is assigned the dominant weight in training because the first few boundary layers are highly sensitive to the accuracy of the wall-normal direction. Preserving near-wall orthogonality is therefore treated as the primary geometric requirement.
+
+    The outer-boundary loss constrains the composite predicted direction at the outer boundary.
+    Unlike the inner-boundary term, this loss is applied to the boundary-constrained field obtained by combining the Global Geometric Guidance Field with the neural residual correction:
+    \begin{equation}
+        \mathbf{u}_{pred}(\mathbf{p})
+        =
+        \gamma\mathbf{u}_{gggf}(\mathbf{p})
+        +
+        f(d)\Phi(\mathbf{p};\theta).
+        \label{eq:loss_upred}
+    \end{equation}
+    The outer-boundary loss is then defined as
+    \begin{equation}
+        \mathcal{L}_{out}
+        =
+        \frac{1}{N_{out}}
+        \sum_{i=1}^{N_{out}}
+        \left(
+        1-
+        \frac{
+        \mathbf{u}_{pred}(\mathbf{p}^{out}_i)\cdot \mathbf{n}^{out}_i
+        }{
+        \left\|\mathbf{u}_{pred}(\mathbf{p}^{out}_i)\right\|_2
+        \left\|\mathbf{n}^{out}_i\right\|_2+\epsilon
+        }
+        \right),
+        \label{eq:loss_outer}
+    \end{equation}
+    Here $\mathbf{p}^{out}_i$ denotes the $i$-th outer-boundary sample, and $\mathbf n_i^{\mathrm{out}}$ is the reference extrusion target
+at the outer-boundary sample $\mathbf p_i^{\mathrm{out}}$, constructed
+from the corresponding inner-to-outer vertex directions by
+barycentric interpolation as defined in
+Eq.~\eqref{eq:rev-outer-target}. The outer-boundary loss therefore
+aligns the composite field with the reference directions supplied
+by the input layer.
+    In the implementation, $\lambda_{out}$ is set smaller than $\lambda_{in}$, reflecting its role as a far-field guidance term rather than a dominant near-wall constraint.
+
+    Both boundary losses are formulated using cosine similarity rather than a direct Euclidean vector loss.
+    This choice is motivated by the nature of boundary-layer mesh generation: the advancing-layer procedure depends primarily on the direction of the vector field, while the step length is independently controlled by the prescribed layer thickness.
+    A cosine loss explicitly penalizes angular misalignment and is insensitive to irrelevant magnitude variations, making it suitable for enforcing boundary-direction consistency.
+
+    \begin{figure}[htbp]
+        \centering
+        \includegraphics[width=0.60\textwidth]{figs/net/laplace_smooth.pdf}
+        \caption{\label{fig:laplacef}
+        Laplacian smoothing loss.}
+    \end{figure}
+
+    The smoothing mechanism is illustrated in Fig.~\ref{fig:laplacef}. The regularizer acts on the unnormalized residual field predicted by the HashGrid decoder:
+\begin{equation}
+\mathcal{L}_{smooth}
+=\frac{1}{3B}\sum_{i=1}^{B}
+ \left\|\Delta_\delta\Phi
+       (\mathbf p_i^{\Omega};\theta)\right\|_2^2.
+\label{eq:loss_smooth}
+\end{equation}
+
+\begin{equation}
+\Delta_\delta\Phi(\mathbf p;\theta)
+=\sum_{k=1}^{3}
+ \frac{\Phi(\mathbf p+\delta\mathbf e_k;\theta)
+      -2\Phi(\mathbf p;\theta)
+      +\Phi(\mathbf p-\delta\mathbf e_k;\theta)}{\delta^2}.
+\label{eq:laplacian_fd}
+\end{equation}
+
+Here $B$ is the number of interior samples used in the current
+training step, and the regularizer is averaged over both the samples
+and the three output components. The finite-difference operator
+$\Delta_\delta$ approximates the Laplacian using the coordinate
+directions $\mathbf e_k$ and a step $\delta$ in uniformly normalized
+geometry coordinates. The three directional second differences are
+summed before taking the squared vector norm.
+
+    The use of this loss is particularly important for the multiresolution HashGrid encoder. Although the HashGrid encoder provides strong local representational capacity, hash collisions and weak interior supervision may produce localized high-frequency perturbations.
+    Such perturbations can accumulate during layer-by-layer mesh advancement and lead to distorted prism elements in deeper layers.
+    The Laplacian smoothing loss penalizes these oscillatory residual corrections through their sampled second-order finite differences.
+    For graphics processing unit (GPU) efficiency, this term is evaluated on mini-batches of interior samples during training.
+
+\subsection{\label{sec:level1-7}Advancing-Layer Method Mesh Generation}
+
+After the converged growth-direction field $\mathbf{u}_{pred}$ is obtained, the anisotropic boundary-layer mesh is generated by a layer-by-layer advancing procedure.
+This stage follows the advancing-layer strategy adopted in boundary-informed anisotropic meshing methods~\cite{anisoMeshNet}, where the learned vector field is used to guide the extrusion of boundary nodes from the wall surface into the computational domain.
+In contrast to conventional normal-smoothing-based extrusion, the advancing direction in our method is provided by the final field \(\mathbf{u}_{pred}\), which combines the near-wall geometric prior with the learned residual correction predicted by the trained MBCNF.
+
+Let $\mathbf{p}_{j}^{(i)}$ denote the position of the $j$-th node on the $i$-th advancing front. The node position on the next layer is computed by advancing along the normalized predicted direction:
+\begin{equation}
+    \mathbf{p}_{j}^{(i+1)}
+    =
+    \mathbf{p}_{j}^{(i)}
+    +
+    h_i
+    \frac{
+    \mathbf{u}_{pred}\left(\mathbf{p}_{j}^{(i)}\right)
+    }{
+    \left\|
+    \mathbf{u}_{pred}\left(\mathbf{p}_{j}^{(i)}\right)
+    \right\|_2
+    },
+    \label{eq:new_point}
+\end{equation}
+The ideal normalized expression assumes a nonzero composite field.
+In the implementation, the advancing vector is evaluated as
+$\mathbf u_{\mathrm{pred}}/
+(\|\mathbf u_{\mathrm{pred}}\|_2+\eta_{\mathrm{adv}})$,
+with $\eta_{\mathrm{adv}}=10^{-9}$.
+This numerical regularization avoids division by zero; a vanishing
+or very small composite vector does not define a valid unit
+advancing direction.
+
+Here $h_i$ is the prescribed thickness of the $i$-th boundary layer. Following the common geometric-growth setting used in advancing-layer mesh generation, the layer thickness is defined as
+\begin{equation}
+    h_i = h_0 r^i,
+    \label{eq:layer_thickness}
+\end{equation}
+where $h_0$ is the first-layer thickness and $r$ is the prescribed layer-to-layer growth rate.
+The layer thicknesses used by the advancing procedure are expressed
+in the uniformly normalized geometry coordinates. Their corresponding
+input-coordinate lengths are obtained by multiplication by $s$;
+the unit-cube coordinates used internally by the encoder do not
+define the extrusion step length.
+
+Starting from the triangular faces of the inner boundary surface, each active front is advanced according to Eq.~\eqref{eq:new_point}.
+Corresponding nodes between two consecutive fronts are connected to form prismatic boundary-layer elements. Repeating this process for a prescribed number of layers yields a structured stack of anisotropic prism elements aligned with the predicted growth-direction field. Therefore, the mesh generation stage inherits the geometric simplicity of the advancing-layer method while replacing the traditional hand-crafted marching normal field with the proposed neural field, enabling boundary-layer extrusion over complex three-dimensional CAD geometries.
+
+\section{\label{sec:level2}Experiments and Results}
+
+\subsection{\label{sec:level2-1}Experimental Setup}
+
+\begin{table*}[t]
+    \centering
+    \caption{Key implementation details of the proposed framework}
+    \label{tab:hyperparameters}
+    \begin{tabular}{ll}
+        \toprule
+        \textbf{Parameter} & \textbf{Value} \\
+        \midrule
+        \multicolumn{2}{l}{\textbf{Multiresolution HashGrid Encoder}} \\
+        Input coordinate dimension & 3 (3D spatial coordinates $x, y, z$)\\
+        Output feature dimension & 32 (16 levels $\times$ 2 features per level)\\
+        Weight initialization & Uniform distribution\\
+        Number of hash levels ($L$) & 16 \\
+        Base resolution ($N_{\min}$) & 16 \\
+        Maximum resolution ($N_{\max}$) & 512 \\
+        Hash table size ($\log_2 T$) & 19 \\
+        Feature dimensions per level ($F$) & 2 \\
+        \midrule
+        \multicolumn{2}{l}{\textbf{Tiny MLP Architecture}} \\
+        Input layer neurons&32 (Concatenated multiresolution HashGrid features)\\
+        Hidden layers& 2 layers (64, 64 neurons)\\
+        Output layer neurons& 3 (residual correction vector)\\
+        Activation function & SiLU\\
+        Weight initialization& Kaiming uniform \\
+        \midrule
+        \multicolumn{2}{l}{\textbf{Training Hyperparameters}} \\
+        Total training epochs & 75000 \\
+        Learning rate (HashGrid embeddings) & $3 \times 10^{-3}$ \\
+        Learning rate (MLP decoder) & $1 \times 10^{-3}$ \\
+        Learning rate scheduler &StepLR (step size=2000, gamma=0.8) \\
+        Optimizer &  Adam\\
+        Batch size & 4096 \\
+        Stopping criteria &Fixed epoch count (75000) \\
+        Number of domain points & 10,000 \\
+        Number of inner boundary points & 10,000 \\
+        Number of outer boundary points & 500 \\
+        % $K$-nearest neighbors & 20 \\
+        % Exponential decay rate & 20.0 \\
+        Device  & NVIDIA RTX 3050Ti GPU / CPU fallback \\
+        \midrule
+        \multicolumn{2}{l}{\textbf{Loss Function Weights}} \\
+        Inner boundary weight ($\lambda_{\text{bc\_inner}}$) & 1.0 \\
+        Outer boundary weight ($\lambda_{\text{bc\_outer}}$) & 0.001 \\
+        Laplacian smoothing weight ($\lambda_{\mathrm{s}}$) & 0.05 \\
+        \midrule
+        \multicolumn{2}{l}{\textbf{Mesh Generation Parameters}} \\
+        Number of layers & 25 \\
+        First layer thickness (normalized geometry) & $5 \times 10^{-5}$ \\
+        Growth rate & 1.15 \\
+        \bottomrule
+    \end{tabular}
+\end{table*}
+
+
+All models were implemented in PyTorch and trained on an NVIDIA RTX 3050Ti GPU with central processing unit (CPU) fallback capability. The proposed neural network architecture consists of two tightly coupled components: a multiresolution HashGrid encoder and a Tiny MLP decoder. Specifically, the HashGrid encoder takes 3D spatial coordinates ($x, y, z$) as input and maps them into a 32-dimensional concatenated feature vector using 16 HashGrid levels, with two feature dimensions at each level. This encoded multiresolution feature vector is subsequently fed into the input layer of the Tiny MLP. The Tiny MLP comprises two hidden layers with 64 neurons each and utilizes the SiLU activation function to predict the 3D residual correction vector. 
+The core hyperparameters, including loss weights and mesh generation settings, are summarized in Table \ref{tab:hyperparameters}.
+
+Key parameters for the framework were set as follows:
+
+\begin{itemize}
+    \item \textbf{Geometric Features:} The K-Nearest Neighbors algorithm used $K = 20$ neighbors to robustly interpolate the target surface normals and calculate the weighted average distance.
+    
+    \item \textbf{Loss Function:} The composite loss function prioritized geometric accuracy and network stability, with the inner boundary loss assigned a weight of $1.0$ and the outer boundary loss a weight of $0.001$ to ensure strict orthogonality in critical near-body regions. Additionally, a Laplacian smoothing loss weight of $5 \times 10^{-2}$ was incorporated to mitigate local distortions.
+    
+    \item \textbf{Mesh Generation:} The advancing-layer algorithm was configured to generate $25$ layers with a highly refined initial thickness of $5 \times 10^{-5}$ and a layer-to-layer growth rate of $1.15$.
+\end{itemize}
+
+\subsection{\label{sec:level3}Ablation Studies}
+To validate the effectiveness of the key components in our proposed method, we designed and conducted three sets of ablation studies.
+The three test geometries are denoted as model1, model2, and model3 throughout the ablation studies. Specifically, model1 and model2 correspond to two aircraft geometries, while model3 corresponds to the Stanford Bunny model.
+
+\subsubsection{\label{sec:level3-1}Impacts of Boundary Cosine Loss}
+
+To evaluate the role of boundary-direction supervision, we conducted a comparative ablation study on model1 using three boundary-direction loss formulations: a unit-norm penalty, a squared chord-length loss, and the proposed boundary cosine loss. 
+In this ablation study, the compared loss formulations are applied to the boundary-direction supervision used on both the inner and outer boundaries. Since the supervised quantity differs between the two boundaries, we introduce a unified notation for clarity. Let \(\mathcal{B}=\mathcal{B}_{in}\cup\mathcal{B}_{out}\) denote the set of boundary samples used for directional supervision, with \(N_b=|\mathcal{B}|\). For each sample \(\mathbf{p}_i\in\mathcal{B}\), the supervised direction is denoted as \(\mathbf{q}_i\), where \(\mathbf{q}_i=\Phi(\mathbf{p}_i;\theta)\) for inner-boundary samples and \(\mathbf{q}_i=\mathbf{u}_{pred}(\mathbf{p}_i)\) for outer-boundary samples. The corresponding target direction is denoted as \(\mathbf{n}_i\).
+With this notation, the three compared boundary-direction losses can be expressed in a consistent form.
+
+As shown in Fig. \ref{fig:angleloss_losscurve}, the top row compares the generated prismatic boundary-layer meshes, while the bottom row reports the corresponding training convergence histories. The results indicate that directly constraining angular consistency is essential for obtaining stable and physically meaningful boundary-layer growth directions.
+\begin{figure*}[!t]
+    \centering
+
+    \begin{subfigure}[b]{0.31\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/6new/pl002_norm_big1.pdf}
+        \caption{Unit Norm Penalty}
+        \label{fig:angleloss1}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.31\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/6new/pl002_base_big1.pdf}
+        \caption{Cosine Similarity Loss}
+        \label{fig:angleloss2}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.31\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/6new/pl002_chord_big1.pdf}
+        \caption{Squared Chord Length Loss}
+        \label{fig:angleloss3}
+    \end{subfigure}
+
+    \vspace{0.8em}
+
+    \begin{subfigure}[t]{0.31\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figs/6new/loss_curve_norm.pdf}
+        \caption{Convergence with unit-norm penalty}
+        \label{fig:losscurve1}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.31\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figs/6new/loss_curve_base.pdf}
+        \caption{Convergence with boundary cosine loss}
+        \label{fig:losscurve2}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.31\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figs/6new/loss_curve_chord.pdf}
+        \caption{Convergence with squared chord-length loss}
+        \label{fig:losscurve3}
+    \end{subfigure}
+
+    \caption{Qualitative mesh comparison and convergence behavior under different boundary-direction loss functions}
+    \label{fig:angleloss_losscurve}
+\end{figure*}
+
+The first baseline is a unit-norm penalty, which constrains only the magnitude of the supervised direction:
+\begin{equation}
+    \mathcal{L}_{norm}
+    =
+    \frac{1}{N_b}
+    \sum_{i=1}^{N_b}
+    \left(
+    \|\mathbf{q}_i\|_2-1
+    \right)^2 .
+\end{equation}
+The corresponding mesh and convergence behavior are shown in Fig. \ref{fig:angleloss1} and Fig. \ref{fig:losscurve1}, respectively. This formulation encourages the supervised directions to have unit magnitude, but no explicit constraint is imposed on their orientation. As a result, although the inner-boundary loss quickly decreases to a very small value, the outer-boundary loss remains at a relatively high level during training. This imbalance is reflected in the generated mesh: on the wing cross-section, the boundary-layer thickness on the upper surface advances in a relatively normal manner, whereas the lower-surface boundary layer becomes obviously too thin. In addition, discontinuities of the boundary-layer structure can be observed near the wing trailing edge, where local layers are interrupted or misaligned.
+These results indicate that constraining only the vector magnitude is insufficient to guarantee continuous and directionally consistent boundary-layer growth over complex aerodynamic geometries.
+
+The second baseline is a squared chord-length loss, which measures the Euclidean discrepancy between the supervised direction and the target direction:
+\begin{equation}
+    \mathcal{L}_{chord}
+    =
+    \frac{1}{N_b}
+    \sum_{i=1}^{N_b}
+    \left\|
+    \mathbf{q}_i-\mathbf{n}_i
+    \right\|_2^2 .
+\end{equation}
+As shown in Fig. \ref{fig:angleloss3} and Fig. \ref{fig:losscurve3}, this loss introduces directional information, but magnitude and angular errors are coupled in this formulation, and the optimization does not isolate orientation errors as explicitly as the cosine loss. Although the generated mesh exhibits a certain degree of directional constraint, the surface contains pronounced local undulations, together with visible distortions of the triangular boundary-layer mesh. On the wing cross-section, the boundary-layer advancing direction also shows a tendency to bend toward one side, suggesting that local directional errors are accumulated during the layer-by-layer extrusion process. These observations indicate that the squared chord-length loss contains useful directional information, but it is less direct than the cosine loss in controlling angular consistency over complex curved surfaces.
+
+To impose the angular constraint more directly, the proposed method adopts a boundary cosine loss defined on the same supervised directions:
+\begin{equation}
+    \mathcal{L}_{cos}
+    =
+    \frac{1}{N_b}
+    \sum_{i=1}^{N_b}
+    \left(
+    1-
+    \frac{
+    \mathbf{q}_i\cdot\mathbf{n}_i
+    }{
+    \|\mathbf{q}_i\|_2\|\mathbf{n}_i\|_2+\epsilon
+    }
+    \right).
+\end{equation}
+The improvement obtained with this formulation is shown in Fig. \ref{fig:angleloss2}, with its corresponding convergence history reported in Fig. \ref{fig:losscurve2}. This loss explicitly penalizes angular misalignment between the supervised direction and the target boundary direction, leading to a more stable and coherent result. The generated prismatic layers follow the local surface orientation more consistently, and the layer-wise extrusion remains better organized along the curved boundary. Compared with the other two loss formulations, the cosine loss maintains a more reasonable boundary-layer thickness distribution on both the upper and lower surfaces of the wing cross-section, while preserving better layer continuity near geometrically sensitive regions such as the trailing edge.
+The convergence curve also shows a more balanced optimization process: the total loss, inner-boundary loss, and smoothness loss decrease steadily, while the outer-boundary loss remains substantially lower than in the unit-norm case.
+This behavior confirms that the cosine formulation provides direct and effective angular supervision for the predicted vector field.
+
+Overall, the visual comparison and convergence behavior demonstrate that the boundary cosine loss is better suited to this task than the two baseline formulations. By directly penalizing angular misalignment, it provides stronger directional supervision, reduces the accumulation of local growth-direction errors, and produces a more regular and continuous prismatic boundary-layer mesh around complex curved geometry.
+
+% \subsubsection{\label{sec:level3-2}Impacts of PDE loss}
+
+% \begin{figure}[htbp]
+%     \centering
+%     \begin{subfigure}[b]{0.23\textwidth}
+%         \centering
+%         \includegraphics[width=\textwidth]{figs/6new/smoothloss1.pdf}
+%         \caption{With Laplacian smoothing, \(\lambda_{\mathrm{lap}}=5 \times 10^{-2}\)}
+%         \label{fig:smooth1}
+%     \end{subfigure}
+%     \hfill
+%     \begin{subfigure}[b]{0.23\textwidth}
+%         \centering
+%         \includegraphics[width=\textwidth]{figs/6new/smoothloss2.pdf}
+%         \caption{Without Laplacian smoothing, \(\lambda_{\mathrm{lap}}=0\)}
+%         \label{fig:smooth2}
+%     \end{subfigure}
+%     \caption{Effect of the Laplacian smoothing loss on boundary-layer mesh quality. The zoomed regions show that the Laplacian smoothing term improves the spatial regularity of the predicted growth-direction field and reduces localized mesh artifacts in high-curvature regions.}
+%     \label{fig:smooth}
+% \end{figure}
+
+% \begin{table*}[htbp]
+%     \centering
+%     \caption{Quantitative comparison of mesh quality with and without PDE loss regularization}
+%     \label{tab:mesh_quality_pdeloss}
+%     \renewcommand{\arraystretch}{1.2}
+%     \begin{tabular}{l *{12}{c}}
+%         \toprule
+%         \multirow{3}{*}{\textbf{Models}} 
+%         & \multicolumn{6}{c}{\textbf{\(\lambda=0\)}} 
+%         & \multicolumn{6}{c}{\textbf{\(\lambda=5 \times 10^{-2}\)}} \\
+%         \cmidrule(lr){2-7} \cmidrule(lr){8-13}
+%         & \multicolumn{3}{c}{\textbf{Orthogonal Quality}} 
+%         & \multicolumn{3}{c}{\textbf{Equiangle Skewness}} 
+%         & \multicolumn{3}{c}{\textbf{Orthogonal Quality}} 
+%         & \multicolumn{3}{c}{\textbf{Equiangle Skewness}} \\
+%         \cmidrule(lr){2-4} \cmidrule(lr){5-7} 
+%         \cmidrule(lr){8-10} \cmidrule(lr){11-13}
+%         & \textbf{max} & \textbf{min} & \textbf{ave} 
+%         & \textbf{max} & \textbf{min} & \textbf{ave} 
+%         & \textbf{max} & \textbf{min} & \textbf{ave} 
+%         & \textbf{max} & \textbf{min} & \textbf{ave} \\
+%         \midrule
+%         model1  & 0.9714 & 0.9512 & 0.9612 & 0.2319 & 0.3120 & 0.2712 & 0.9718 & 0.9500 & 0.9620 & 0.2319 & 0.3100 & 0.2700 \\
+%         model2  & 0.9142 & 0.8900 & 0.9021 & 0.3360 & 0.4200 & 0.3780 & 0.9141 & 0.8880 & 0.9010 & 0.3360 & 0.4180 & 0.3770 \\
+%         model3  & 0.9866 & 0.9700 & 0.9783 & 0.1670 & 0.2500 & 0.2085 & 0.9870 & 0.9710 & 0.9790 & 0.1662 & 0.2480 & 0.2071 \\
+%         \bottomrule
+%     \end{tabular}
+% \end{table*}
+
+
+% \begin{table}[hbt]
+%     \centering
+%     \caption{Comparison of Average mesh quality between different layers for the model3}
+%     \label{tab:ablation_study:pdeloss}
+%     \renewcommand{\arraystretch}{1.2} % 稍微拉宽行距，显得不拥挤
+%     \begin{tabular}{l c c c c}
+%         \toprule
+%         \multirow{2}{*}{\textbf{layer}} & \multicolumn{2}{c}{\textbf{Orthogonal Quality}} & \multicolumn{2}{c}{\textbf{Equiangle Skewness}}\\
+%         \cmidrule(lr){2-3} \cmidrule(lr){4-5}
+%         & $\lambda=0$ & $\lambda=5^{-2}$ & $\lambda=0$ & $\lambda=5^{-2}$\\
+%         \midrule
+%         15    &0.8612&0.8612&0.2688&0.2688\\
+%         20    &0.8614&0.8617&0.2693&0.2687\\
+%         25    &0.8609&0.8625&0.2713&0.2686\\
+%         30    &0.8599&0.8632&0.2747&0.2693\\
+%         35    &0.8579&0.8632&0.2810&0.2729\\
+%         \bottomrule
+%     \end{tabular}
+% \end{table}
+\subsubsection{\label{sec:level3-2}Impacts of Laplacian Smoothing Loss}
+
+\begin{figure}[htbp]
+    \centering
+    \begin{subfigure}[b]{0.47\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/6new/smoothloss1.pdf}
+        \caption{With Laplacian smoothing, \(\lambda_{\mathrm{s}}=5 \times 10^{-2}\)}
+        \label{fig:smooth1}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.47\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/6new/smoothloss2.pdf}
+        \caption{Without Laplacian smoothing, \(\lambda_{\mathrm{s}}=0\)}
+        \label{fig:smooth2}
+    \end{subfigure}
+    \caption{Effect of the Laplacian smoothing loss on boundary-layer mesh quality. The zoomed regions show that the Laplacian smoothing term improves the spatial regularity of the predicted growth-direction field and reduces localized mesh artifacts in high-curvature regions.}
+    \label{fig:smooth}
+\end{figure}
+
+\begin{table*}[htbp]
+    \centering
+    \caption{Quantitative comparison of mesh quality with and without Laplacian smoothing regularization across different models.}
+    \label{tab:mesh_quality_pdeloss}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{l *{12}{c}}
+        \toprule
+        \multirow{3}{*}{\textbf{Models}} 
+        & \multicolumn{6}{c}{\textbf{\(\lambda=0\)}} 
+        & \multicolumn{6}{c}{\textbf{\(\lambda=5 \times 10^{-2}\)}} \\
+        \cmidrule(lr){2-7} \cmidrule(lr){8-13}
+        & \multicolumn{3}{c}{\textbf{Orthogonal Quality}} 
+        & \multicolumn{3}{c}{\textbf{Equiangle Skewness}} 
+        & \multicolumn{3}{c}{\textbf{Orthogonal Quality}} 
+        & \multicolumn{3}{c}{\textbf{Equiangle Skewness}} \\
+        \cmidrule(lr){2-4} \cmidrule(lr){5-7} 
+        \cmidrule(lr){8-10} \cmidrule(lr){11-13}
+        & \textbf{Max.} & \textbf{Min.} & \textbf{Ave.} 
+        & \textbf{Max.} & \textbf{Min.} & \textbf{Ave.} 
+        & \textbf{Max.} & \textbf{Min.} & \textbf{Ave.} 
+        & \textbf{Max.} & \textbf{Min.} & \textbf{Ave.} \\
+        \midrule
+        model1  & 1.0000 & 0.0000 & 0.9277 & 1.0000 & 0.0000 & 0.2646 & 1.0000 & 0.0000 & 0.9345 & 1.0000 & 0.0000 & 0.2570 \\
+        model2  & 1.0000 & 0.0000 & 0.9525 & 1.0000 & 0.0002 & 0.2624 & 1.0000 & 0.0000 & 0.9568 & 1.0000 & 0.0003 & 0.2576 \\
+        model3  & 0.9997 & 0.0059 & 0.8609 & 0.9125 & 0.0442 & 0.2713 & 0.9998 & 0.0014 & 0.8625 & 0.9125 & 0.0442 & 0.2686 \\
+        \bottomrule
+    \end{tabular}
+\end{table*}
+
+To validate the role of the Laplacian smoothing loss in maintaining the stability of the domain vector field, we conducted an ablation study across three distinct geometric models. We compared the visual results and quantitative mesh quality metrics of models optimized with Laplacian smoothing regularization \((\lambda_{\mathrm{s}} = 5 \times 10^{-2})\) against a baseline where this term was removed \((\lambda_{\mathrm{s}} = 0)\).
+
+As shown in Fig. \ref{fig:smooth}, the model trained with Laplacian smoothing produces a smoother surface mesh. In the zoomed region, the triangular elements exhibit more continuous transitions, without obvious localized depressions or irregular surface fluctuations. This observation is consistent with reduced local irregularity under residual-field regularization. In contrast, when the Laplacian smoothing term is removed, the overall geometric profile is still preserved, but fine-scale surface fluctuations and local irregularities become more visible. The zoomed region further shows that, without an explicit smoothness constraint, localized high-frequency perturbations in the predicted vector field can be transferred to the boundary-layer mesh surface, leading to degraded local mesh quality.
+
+Quantitatively, as reported in Table \ref{tab:mesh_quality_pdeloss}, the overall mesh quality obtained with Laplacian smoothing is slightly improved compared with the baseline configuration. Across the three tested models, the average orthogonal quality remains stable or increases after applying the smoothing regularization, while the average equiangle skewness is reduced. These results indicate that the Laplacian smoothing term contributes to improved orthogonality and element-shape quality. Furthermore, Table~\ref{tab:ablation_study:pdeloss} reveals an important phenomenon: the performance gap between the two configurations gradually widens as the number of generated boundary layers increases.
+
+This phenomenon is consistent with our theoretical expectation.
+During the generation of the initial layers, the spatial points are in close proximity to the physical surface, where the vector field is strongly dominated by the inner-boundary loss.
+This localized constraint enforces directional alignment and partially masks potential high-frequency microscopic oscillations produced by the network, thereby preserving the quality of the initial layers.
+However, as the advancing front extends outward and the number of layers increases, the spatial points move farther from the surface, causing the direct constraining influence of the inner-boundary supervision to decay.
+Consequently, the directional guidance for mesh growth relies increasingly on the network's generalized output field within the continuous domain.
+
+Without the explicit spatial smoothness prior provided by the Laplacian smoothing loss, the highly sensitive multiresolution HashGrid encoder tends to produce localized high-frequency oscillations in these less-constrained deeper regions.
+During layer-by-layer advancing, local directional errors can accumulate and affect deeper-layer mesh quality.
+The Laplacian term penalizes second-order finite-difference variation
+of the residual field at sampled interior points. The observed mesh
+comparisons and average quality metrics are consistent with reduced
+local irregularity under this regularization. These observations
+do not constitute a proof of global continuity of the final
+advancing direction.
+
+\begin{table}[hbt]
+    \centering
+    \caption{Comparison of average mesh quality between different layers for model3.}
+    \label{tab:ablation_study:pdeloss}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}l c c c c@{}}
+        \toprule
+        \multirow{2}{*}{\textbf{Layer}} & \multicolumn{2}{c}{\textbf{Orthogonal Quality}} & \multicolumn{2}{c}{\textbf{Equiangle Skewness}}\\
+        \cmidrule(lr){2-3} \cmidrule(lr){4-5}
+        & $\lambda=0$ & $\lambda=5 \times 10^{-2}$ & $\lambda=0$ & $\lambda=5 \times 10^{-2}$\\
+        \midrule
+        15    &0.8612&0.8612&0.2688&0.2688\\
+        20    &0.8614&0.8617&0.2693&0.2687\\
+        25    &0.8609&0.8625&0.2713&0.2686\\
+        30    &0.8599&0.8632&0.2747&0.2693\\
+        35    &0.8579&0.8632&0.2810&0.2729\\
+        \bottomrule
+    \end{tabular*}
+\end{table}
+
+\subsubsection{\label{sec:level3-3}Impacts of the Multiresolution HashGrid Encoder}
+
+To investigate the impact of the multiresolution HashGrid encoder on complex geometric representation, we conducted a comparative study between the proposed HashGrid-encoded neural field and a conventional Multi-Layer Perceptron (MLP) baseline across three geometric models. The HashGrid-encoded neural field is referred to as the HashGrid method in the following discussion for brevity. Fig. \ref{fig:structure} presents the local mesh generation results and the corresponding equiangle-skewness maps for two representative regions of model2. For each region, the generated boundary-layer mesh and the associated quality distribution are shown for both the HashGrid and MLP methods, enabling a direct comparison of local geometric fidelity, advancing-layer stability, and mesh-quality distribution.
+
+\begin{figure*}[t]
+    \centering
+
+    \begin{subfigure}[b]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/6new/pl002_hash1.pdf}
+        \caption{HashGrid mesh, region 1}
+        \label{fig:structure1}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/6new/pl002_hash1_q.pdf}
+        \caption{HashGrid equiangle-skewness map, region 1}
+        \label{fig:structure2}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/6new/pl002_mlp1.pdf}
+        \caption{MLP mesh, region 1}
+        \label{fig:structure3}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/6new/pl002_mlp1_q.pdf}
+        \caption{MLP equiangle-skewness map, region 1}
+        \label{fig:structure4}
+    \end{subfigure}
+
+    \vspace{0.8em}
+
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figs/6new/pl002_hash2.pdf}
+        \caption{HashGrid mesh, region 2}
+        \label{fig:structure5}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figs/6new/pl002_hash2_q.pdf}
+        \caption{HashGrid equiangle-skewness map, region 2}
+        \label{fig:structure6}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figs/6new/pl002_mlp2.pdf}
+        \caption{MLP mesh, region 2}
+        \label{fig:structure7}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.23\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{figs/6new/pl002_mlp2_q.pdf}
+        \caption{MLP equiangle-skewness map, region 2}
+        \label{fig:structure8}
+    \end{subfigure}
+
+    \caption{Local mesh generation and equiangle-skewness comparison between the HashGrid-encoded neural field and the MLP baseline in two representative regions of model2.}
+    \label{fig:structure}
+\end{figure*}
+
+\begin{table*}[t]
+    \centering
+    \caption{Distribution of orthogonal quality and equiangle skewness
+    for the MLP baseline and the HashGrid method on model2.}
+    \label{tab:mesh_quality_comparison_smooth}
+    \renewcommand{\arraystretch}{1.15}
+    \begin{tabular}{c c c c c c c c c c}
+        \toprule
+        \multirow{2}{*}{Ortho Quality} & \multicolumn{2}{c}{\textbf{HashGrid}} & \multicolumn{2}{c}{\textbf{MLP}} & \multirow{2}{*}{Skewness} & \multicolumn{2}{c}{\textbf{HashGrid}} & \multicolumn{2}{c}{\textbf{MLP}} \\
+        \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){7-8} \cmidrule(lr){9-10}
+        & Count & \% & Count & \% & & Count & \% & Count & \% \\
+        \midrule
+        $0.0$--$0.1$ & 7250 & 0.34 & 22653 & 1.06 & $0.0$--$0.1$ & 674659 & 31.66 & 501737 & 23.55 \\
+        $0.1$--$0.2$ & 11001 & 0.52 & 20057 & 0.94 & $0.1$--$0.2$ & 477624 & 22.41 & 470831 & 22.10 \\
+        $0.2$--$0.3$ & 11024 & 0.52 & 14849 & 0.70 & $0.2$--$0.3$ & 319469 & 14.99 & 358929 & 16.84 \\
+        $0.3$--$0.4$ & 10944 & 0.51 & 16284 & 0.76 & $0.3$--$0.4$ & 204799 & 9.61 & 271303 & 12.73 \\
+        $0.4$--$0.5$ & 13676 & 0.64 & 23526 & 1.10 & $0.4$--$0.5$ & 107091 & 5.03 & 171079 & 8.03 \\
+        $0.5$--$0.6$ & 20030 & 0.94 & 32423 & 1.52 & $0.5$--$0.6$ & 85516 & 4.01 & 122023 & 5.73 \\
+        $0.6$--$0.7$ & 18757 & 0.88 & 52895 & 2.48 & $0.6$--$0.7$ & 77382 & 3.63 & 88852 & 4.17 \\
+        $0.7$--$0.8$ & 28388 & 1.33 & 118464 & 5.56 & $0.7$--$0.8$ & 80181 & 3.76 & 78300 & 3.67 \\
+        $0.8$--$0.9$ & 104152 & 4.89 & 229325 & 10.76 & $0.8$--$0.9$ & 74445 & 3.49 & 38796 & 1.82 \\
+        $0.9$--$1.0$ & 1905628 & 89.43 & 1600374 & 75.10 & $0.9$--$1.0$ & 29684 & 1.39 & 29000 & 1.36 \\
+        \bottomrule
+    \end{tabular}
+\par\smallskip
+{\footnotesize\noindent
+For each method, both metrics are evaluated on the same set of
+2,130,850 generated prism cells. Bins are left-closed and right-open,
+except for the final bin $[0.9,1.0]$, which includes both endpoints.
+Percentages are calculated using the total number of prism cells
+for that method and rounded to two decimal places. Their displayed
+sum may therefore differ slightly from $100\%$.
+\par}
+\end{table*}
+
+As shown in Fig. \ref{fig:structure}, the HashGrid method generates more regular and continuous prismatic boundary layers in both representative regions. In the first local region, the boundary-layer extrusion remains smooth across the complex transition area, with more uniform layer thickness and more continuous side-wall layer lines. The corresponding equiangle-skewness map shows that high-quality elements are distributed more continuously within the boundary layer, while locally degraded elements remain confined to geometrically sensitive regions and do not propagate noticeably along the layer direction. In the second circular region, the HashGrid result preserves a more coherent annular layer structure, and the boundary-layer extrusion remains more uniform along the circumferential direction.
+The associated equiangle-skewness map further indicates a more spatially consistent quality distribution, suggesting that the HashGrid representation better maintains local shape regularity around curved geometric features.
+
+By comparison, the conventional MLP representation can recover the basic boundary-layer morphology, but it exhibits more evident limitations in complex local regions. Near sharp transition features, the MLP-generated boundary layer appears less regular, and the layer-wise direction changes more abruptly. The corresponding equiangle-skewness map shows that lower-quality regions are more likely to extend along the local advancing direction, indicating that local directional errors accumulate during layer-by-layer generation. In the circular region, the MLP result shows less uniform local advancement, leading to weaker circumferential continuity of the annular boundary-layer structure. Its equiangle-skewness map also reflects a less uniform quality distribution, with more concentrated local degradation compared with the HashGrid result.
+
+This difference is mainly attributed to the spectral bias of MLPs as global function approximators. A conventional MLP tends to represent low-frequency variations more effectively, while sharp edges, local curvature changes, and complex transition regions require higher-frequency geometric detail. Consequently, even when the global morphology is recovered, local directional errors may accumulate during boundary-layer advancement and lead to localized mesh-quality degradation.
+
+In contrast, the multiresolution HashGrid encoder provides localized and multiscale spatial features, partially decoupling the memorization of local geometric details from the MLP decoder. This enables the network to capture spatial variations at different scales more effectively. As a result, the HashGrid-encoded neural field provides more accurate local direction predictions in complex CAD boundary-layer regions, suppresses the propagation of local errors across layers, and produces boundary-layer meshes with more stable quality distributions.
+
+As shown in Table \ref{tab:mesh_quality_comparison_smooth}, the quantitative analysis further supports the visual observations. For orthogonal quality, 89.43\% of the elements generated by the HashGrid method fall within the highest-quality interval of \(0.9\)--\(1.0\), compared with 75.10\% for the MLP baseline. In the lower orthogonal-quality intervals, the MLP baseline generally contains a larger fraction of elements. For equiangle skewness, the HashGrid method has a larger proportion of elements in the low-skewness intervals, whereas the MLP baseline shows higher proportions in several medium-to-high skewness intervals. These results are consistent with the local equiangle-skewness maps and indicate improved overall orthogonality and element-shape quality in the reported comparison.
+In the highest-skewness bin, $[0.9,1.0]$, the HashGrid and MLP meshes
+contain 29,684 cells ($1.39\%$) and 29,000 cells ($1.36\%$), respectively.
+The comparison is therefore interpreted using the overall quality
+distribution rather than improvement in every individual bin.
+
+\subsubsection{\label{sec:level3-4}Numerical Validation of the Generated Boundary-Layer Meshes}
+
+To further evaluate the practical applicability of the generated boundary-layer meshes in downstream flow simulation, we conducted a numerical validation using the proposed mesh and a reference mesh generated by Pointwise under the same computational setting. The convergence histories of the lift coefficient \(C_l\) and drag coefficient \(C_d\) are shown in Fig. \ref{fig:flow_validation}. For both meshes, the aerodynamic coefficients pass through an initial transient stage and then converge to stable plateau values. The \(C_l\) curves obtained from the proposed mesh and the Pointwise mesh exhibit highly similar convergence trends and final steady levels, indicating that the learned boundary-layer growth field preserves the near-wall resolution required for stable aerodynamic-force prediction. The \(C_d\) histories also show consistent stabilization after the initial adjustment, with no persistent oscillation or divergence observed for the proposed mesh.
+
+These results demonstrate that the proposed boundary-constrained HashGrid neural-field framework not only improves geometric mesh-quality metrics but also produces boundary-layer meshes suitable for practical flow computations. Compared with the Pointwise-generated mesh, the proposed mesh yields comparable convergence behavior for both lift and drag coefficients, suggesting that the neural-field-guided advancing-layer process can generate numerically stable anisotropic prismatic layers for aerodynamic simulation. This validation provides additional evidence that the proposed method can serve as a reliable automated alternative for CAD-derived boundary-layer mesh generation.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.96\textwidth]{figs/calculate/publication/aerodynamic_coefficients_2x2.pdf}
+    \caption{Convergence histories of the lift and drag coefficients obtained using (a,b) the proposed mesh and (c,d) the Pointwise mesh.}
+    \label{fig:flow_validation}
+\end{figure}
+
+\section{\label{sec:conclusion}Conclusion}
+
+This paper presented a boundary-constrained multiresolution HashGrid neural-field framework for automated anisotropic boundary-layer mesh generation over complex CAD-derived geometries. The proposed method reformulates boundary-layer growth-direction prediction as a geometry-guided residual learning problem. A Global Geometric Guidance Field (GGGF) is first constructed from CAD boundary information through nearest-face search, barycentric normal interpolation, and inverse-distance fusion. This field provides a stable wall-normal geometric prior and reduces the burden of learning a full spatial direction field from sparse boundary supervision alone.
+
+The multiresolution HashGrid encoder further improves the local representational capacity of the neural field. Compared with a conventional MLP representation, the HashGrid structure better captures localized geometric variations, sharp curvature changes, and concave-convex transitions that commonly occur in complex boundary-layer domains. The boundary-constrained formulation couples the learned residual with the GGGF through a distance-dependent modulation function, attenuating the residual correction near the wall and retaining geometric guidance. Away from the wall, the residual field is gradually activated to improve geometric adaptability. The Laplacian loss regularizes the learned residual field and is
+associated with improved average mesh-quality metrics in the reported
+comparisons. The interpolation and residual regularization do not
+provide a global smoothness guarantee for the composite advancing
+direction.
+
+Current limitations remain. First, although the proposed framework has been evaluated against representative neural baselines, a systematic comparison with mature industrial boundary-layer mesh generators has not yet been conducted. Second, the current validation is still limited in terms of test geometries and outer-boundary construction strategies, which may affect the generality of the observed performance. Third, the robustness of the method remains insufficient in extremely narrow gaps and near sharp re-entrant corners, where strong geometric confinement can lead to rapidly varying growth directions and increased risk of layer distortion. Future work will focus on more complex industrial-scale three-dimensional models, more diverse outer-boundary configurations, systematic comparisons with established mesh generation software, and improved quality-driven correction strategies for challenging concave and near-contact regions.
+
+% \begin{table}
+% \caption{\label{tab:table1}This is a narrow table which fits into a
+% text column when using \texttt{twocolumn} formatting. Note that
+% REV\TeX~4 adjusts the intercolumn spacing so that the table fills the
+% entire width of the column. Table captions are numbered
+% automatically. This table illustrates left-aligned, centered, and
+% right-aligned columns.  }
+% \begin{ruledtabular}
+% \begin{tabular}{lcr}
+% Left\footnote{Note a.}&Centered\footnote{Note b.}&Right\\
+% \hline
+% 1 & 2 & 3\\
+% 10 & 20 & 30\\
+% 100 & 200 & 300\\
+% \end{tabular}
+% \end{ruledtabular}
+% \end{table}
+% and Fig.~\ref{fig:epsart}.
+
+% \section{Figures and Tables}
+% Figures and tables are typically ``floats''; \LaTeX\ determines their
+% final position via placement rules. 
+% \LaTeX\ isn't always successful in automatically placing floats where you wish them.
+
+% Figures are marked up with the \texttt{figure} environment, the content of which
+% imports the image (\verb+\includegraphics+) followed by the figure caption (\verb+\caption+).
+% The argument of the latter command should itself contain a \verb+\label+ command if you
+% wish to refer to your figure with \verb+\ref+.
+
+% Import your image using either the \texttt{graphics} or
+% \texttt{graphix} packages. These packages both define the
+% \verb+\includegraphics{#1}+ command, but they differ in the optional
+% arguments for specifying the orientation, scaling, and translation of the figure.
+% Fig.~\ref{fig:epsart}%
+% \begin{figure}
+% \includegraphics{fig_1}% Here is how to import EPS art
+% \caption{\label{fig:epsart} A figure caption. The figure captions are
+% automatically numbered.}
+% \end{figure}
+% is small enough to fit in a single column, while
+% Fig.~\ref{fig:wide}%
+% \begin{figure*}
+% \includegraphics{fig_2}% Here is how to import EPS art
+% \caption{\label{fig:wide}Use the \texttt{figure*} environment to get a wide
+% figure, spanning the page in \texttt{twocolumn} formatting.}
+% \end{figure*}
+% is too wide for a single column,
+% so instead the \texttt{figure*} environment has been used.
+
+% The analog of the \texttt{figure} environment is \texttt{table}, which uses
+% the same \verb+\caption+ command.
+% However, you should type your caption command first within the \texttt{table}, 
+% instead of last as you did for \texttt{figure}.
+
+% The heart of any table is the \texttt{tabular} environment,
+% which represents the table content as a (vertical) sequence of table rows,
+% each containing a (horizontal) sequence of table cells. 
+% Cells are separated by the \verb+&+ character;
+% the row terminates with \verb+\\+. 
+% The required argument for the \texttt{tabular} environment
+% specifies how data are displayed in each of the columns. 
+% For instance, a column
+% may be centered (\verb+c+), left-justified (\verb+l+), right-justified (\verb+r+),
+% or aligned on a decimal point (\verb+d+). 
+% (Table~\ref{tab:table4}%
+% \begin{table}
+% \caption{\label{tab:table4}Numbers in columns Three--Five have been
+% aligned by using the ``d'' column specifier (requires the
+% \texttt{dcolumn} package). 
+% Non-numeric entries (those entries without
+% a ``.'') in a ``d'' column are aligned on the decimal point. 
+% Use the
+% ``D'' specifier for more complex layouts. }
+% \begin{ruledtabular}
+% \begin{tabular}{ccddd}
+% One&Two&\mbox{Three}&\mbox{Four}&\mbox{Five}\\
+% \hline
+% one&two&\mbox{three}&\mbox{four}&\mbox{five}\\
+% He&2& 2.77234 & 45672. & 0.69 \\
+% C\footnote{Some tables require footnotes.}
+%   &C\footnote{Some tables need more than one footnote.}
+%   & 12537.64 & 37.66345 & 86.37 \\
+% \end{tabular}
+% \end{ruledtabular}
+% \end{table}
+% illustrates the use of decimal column alignment.)
+
+% Extra column-spacing may be be specified as well, although
+% REV\TeX~4 sets this spacing so that the columns fill the width of the
+% table.
+% Horizontal rules are typeset using the \verb+\hline+
+% command.
+% The doubled (or Scotch) rules that appear at the top and
+% bottom of a table can be achieved by enclosing the \texttt{tabular}
+% environment within a \texttt{ruledtabular} environment.
+% Rows whose columns span multiple columns can be typeset using \LaTeX's
+% \verb+\multicolumn{#1}{#2}{#3}+ command
+% (for example, see the first row of Table~\ref{tab:table3}).%
+% \begin{table*}
+% \caption{\label{tab:table3}This is a wide table that spans the page
+% width in \texttt{twocolumn} mode. It is formatted using the
+% \texttt{table*} environment. It also demonstrates the use of
+% \textbackslash\texttt{multicolumn} in rows with entries that span
+% more than one column.}
+% \begin{ruledtabular}
+% \begin{tabular}{ccccc}
+%  &\multicolumn{2}{c}{$D_{4h}^1$}&\multicolumn{2}{c}{$D_{4h}^5$}\\
+%  Ion&1st alternative&2nd alternative&lst alternative
+% &2nd alternative\\ \hline
+%  K&$(2e)+(2f)$&$(4i)$ &$(2c)+(2d)$&$(4f)$ \\
+%  Mn&$(2g)$\footnote{The $z$ parameter of these positions is $z\sim\frac{1}{4}$.}
+%  &$(a)+(b)+(c)+(d)$&$(4e)$&$(2a)+(2b)$\\
+%  Cl&$(a)+(b)+(c)+(d)$&$(2g)$\footnote{This is a footnote in a table that spans the full page
+% width in \texttt{twocolumn} mode. It is supposed to set on the full width of the page, just as the caption does. }
+%  &$(4e)^{\text{a}}$\\
+%  He&$(8r)^{\text{a}}$&$(4j)^{\text{a}}$&$(4g)^{\text{a}}$\\
+%  Ag& &$(4k)^{\text{a}}$& &$(4h)^{\text{a}}$\\
+% \end{tabular}
+% \end{ruledtabular}
+% \end{table*}
+
+% The tables in this document illustrate various effects.
+% Tables that fit in a narrow column are contained in a \texttt{table}
+% environment.
+% Table~\ref{tab:table3} is a wide table, therefore set with the
+% \texttt{table*} environment.
+% Lengthy tables may need to break across pages.
+% A simple way to allow this is to specify
+% the \verb+[H]+ float placement on the \texttt{table} or
+% \texttt{table*} environment.
+% Alternatively, using the standard \LaTeXe\ package \texttt{longtable} 
+% gives more control over how tables break and allows headers and footers 
+% to be specified for each page of the table.
+% An example of the use of \texttt{longtable} can be found
+% in the file \texttt{summary.tex} that is included with the REV\TeX~4
+% distribution.
+
+% There are two methods for setting footnotes within a table (these
+% footnotes will be displayed directly below the table rather than at
+% the bottom of the page or in the bibliography).
+% The easiest
+% and preferred method is just to use the \verb+\footnote{#1}+
+% command. This will automatically enumerate the footnotes with
+% lowercase roman letters.
+% However, it is sometimes necessary to have
+% multiple entries in the table share the same footnote.
+% In this case,
+% create the footnotes using
+% \verb+\footnotemark[#1]+ and \verb+\footnotetext[#1]{#2}+.
+% \texttt{\#1} is a numeric value.
+% Each time the same value for \texttt{\#1} is used, 
+% the same mark is produced in the table. 
+% The \verb+\footnotetext[#1]{#2}+ commands are placed after the \texttt{tabular}
+% environment. 
+% Examine the \LaTeX\ source and output for Tables~\ref{tab:table1} and 
+% \ref{tab:table2}%
+% \begin{table}
+% \caption{\label{tab:table2}A table with more columns still fits
+% properly in a column. Note that several entries share the same
+% footnote. Inspect the \LaTeX\ input for this table to see
+% exactly how it is done.}
+% \begin{ruledtabular}
+% \begin{tabular}{cccccccc}
+%  &$r_c$ (\AA)&$r_0$ (\AA)&$\kappa r_0$&
+%  &$r_c$ (\AA) &$r_0$ (\AA)&$\kappa r_0$\\
+% \hline
+% Cu& 0.800 & 14.10 & 2.550 &Sn\footnotemark[1]
+% & 0.680 & 1.870 & 3.700 \\
+% Ag& 0.990 & 15.90 & 2.710 &Pb\footnotemark[2]
+% & 0.450 & 1.930 & 3.760 \\
+% Au& 1.150 & 15.90 & 2.710 &Ca\footnotemark[3]
+% & 0.750 & 2.170 & 3.560 \\
+% Mg& 0.490 & 17.60 & 3.200 &Sr\footnotemark[4]
+% & 0.900 & 2.370 & 3.720 \\
+% Zn& 0.300 & 15.20 & 2.970 &Li\footnotemark[2]
+% & 0.380 & 1.730 & 2.830 \\
+% Cd& 0.530 & 17.10 & 3.160 &Na\footnotemark[5]
+% & 0.760 & 2.110 & 3.120 \\
+% Hg& 0.550 & 17.80 & 3.220 &K\footnotemark[5]
+% &  1.120 & 2.620 & 3.480 \\
+% Al& 0.230 & 15.80 & 3.240 &Rb\footnotemark[3]
+% & 1.330 & 2.800 & 3.590 \\
+% Ga& 0.310 & 16.70 & 3.330 &Cs\footnotemark[4]
+% & 1.420 & 3.030 & 3.740 \\
+% In& 0.460 & 18.40 & 3.500 &Ba\footnotemark[5]
+% & 0.960 & 2.460 & 3.780 \\
+% Tl& 0.480 & 18.90 & 3.550 & & & & \\
+% \end{tabular}
+% \end{ruledtabular}
+% \footnotetext[1]{Here's the first, from Ref.~\onlinecite{feyn54}.}
+% \footnotetext[2]{Here's the second.}
+% \footnotetext[3]{Here's the third.}
+% \footnotetext[4]{Here's the fourth.}
+% \footnotetext[5]{And etc.}
+% \end{table}
+% for an illustration. 
+
+% All AIP journals require that the initial citation of
+% figures or tables be in numerical order.
+% \LaTeX's automatic numbering of floats is your friend here:
+% just put each \texttt{figure} environment immediately following 
+% its first reference (\verb+\ref+), as we have done in this example file. 
+
+% \begin{acknowledgments}
+% We wish to acknowledge the support of the author community in using
+% REV\TeX{}, offering suggestions and encouragement, testing new versions,
+% \dots.
+% \end{acknowledgments}
+
+% \section*{Data Availability Statement}
+
+% AIP Publishing believes that all datasets underlying the conclusions of the paper should be available to readers. Authors are encouraged to deposit their datasets in publicly available repositories or present them in the main manuscript. All research articles must include a data availability statement stating where the data can be found. In this section, authors should add the respective statement from the chart below based on the availability of data in their paper.
+
+% \begin{center}
+% \renewcommand\arraystretch{1.2}
+% \begin{tabular}{| >{\raggedright\arraybackslash}p{0.3\linewidth} | >{\raggedright\arraybackslash}p{0.65\linewidth} |}
+% \hline
+% \textbf{AVAILABILITY OF DATA} & \textbf{STATEMENT OF DATA AVAILABILITY}\\  
+% \hline
+% Data available on request from the authors
+% &
+% The data that support the findings of this study are available from the corresponding author upon reasonable request.
+% \\\hline
+% Data available in article or supplementary material
+% &
+% The data that support the findings of this study are available within the article [and its supplementary material].
+% \\\hline
+% Data openly available in a public repository that issues datasets with DOIs
+% &
+% The data that support the findings of this study are openly available in [repository name] at http://doi.org/[doi], reference number [reference number].
+% \\\hline
+% Data openly available in a public repository that does not issue DOIs
+% &
+% The data that support the findings of this study are openly available in [repository name], reference number [reference number].
+% \\\hline
+% Data sharing not applicable – no new data generated
+% &
+% Data sharing is not applicable to this article as no new data were created or analyzed in this study.
+% \\\hline
+% Data generated at a central, large scale facility
+% &
+% Raw data were generated at the [facility name] large scale facility. Derived data supporting the findings of this study are available from the corresponding author upon reasonable request.
+% \\\hline
+% Embargo on data due to commercial restrictions
+% &
+% The data that support the findings will be available in [repository name] at [DOI link] following an embargo from the date of publication to allow for commercialization of research findings.
+% \\\hline
+% Data available on request due to privacy/ethical restrictions
+% &
+% The data that support the findings of this study are available on request from the corresponding author. The data are not publicly available due [state restrictions such as privacy or ethical restrictions].
+% \\\hline
+% Data subject to third party restrictions
+% &
+% The data that support the findings of this study are available from [third party]. Restrictions apply to the availability of these data, which were used under license for this study. Data are available from the authors upon reasonable request and with the permission of [third party].
+% \\\hline
+% \end{tabular}
+% \end{center}
+
+% \appendix
+
+% \section{Appendixes}
+
+% To start the appendixes, use the \verb+\appendix+ command.
+% This signals that all following section commands refer to appendixes
+% instead of regular sections. Therefore, the \verb+\appendix+ command
+% should be used only once---to set up the section commands to act as
+% appendixes. Thereafter normal section commands are used. The heading
+% for a section can be left empty. For example,
+% \begin{verbatim}
+% \appendix
+% \section{}
+% \end{verbatim}
+% will produce an appendix heading that says ``APPENDIX A'' and
+% \begin{verbatim}
+% \appendix
+% \section{Background}
+% \end{verbatim}
+% will produce an appendix heading that says ``APPENDIX A: BACKGROUND''
+% (note that the colon is set automatically).
+
+% If there is only one appendix, then the letter ``A'' should not
+% appear. This is suppressed by using the star version of the appendix
+% command (\verb+\appendix*+ in the place of \verb+\appendix+).
+
+% \section{A little more on appendixes}
+
+% Observe that this appendix was started by using
+% \begin{verbatim}
+% \section{A little more on appendixes}
+% \end{verbatim}
+
+% Note the equation number in an appendix:
+% \begin{equation}
+% E=mc^2.
+% \end{equation}
+
+% \subsection{\label{app:subsec}A subsection in an appendix}
+
+% You can use a subsection or subsubsection in an appendix. Note the
+% numbering: we are now in Appendix~\ref{app:subsec}.
+
+% \subsubsection{\label{app:subsubsec}A subsubsection in an appendix}
+% Note the equation numbers in this appendix, produced with the
+% subequations environment:
+% \begin{subequations}
+% \begin{eqnarray}
+% E&=&mc, \label{appa}
+% \\
+% E&=&mc^2, \label{appb}
+% \\
+% E&\agt& mc^3. \label{appc}
+% \end{eqnarray}
+% \end{subequations}
+% They turn out to be Eqs.~(\ref{appa}), (\ref{appb}), and (\ref{appc}).
+
+\section*{Conflict of Interest Statement}
+
+The authors declare no conflicts of interest.
+
+\section*{Author Contributions}
+
+Hongfei Ye: Conceptualization; Methodology; Software. Jinkai Li: Writing--original draft; Software; Formal analysis. Ruipeng Zhang: Investigation; Validation. Qiwei Zhan: Resources. Jianjun Chen: Resources; Supervision.
+
+\section*{Data Availability Statement}
+
+The data that support the findings of this study are available from the corresponding author upon reasonable request.
+
+% \clearpage
+\bibliography{references}
+
+\end{document}
+%
+% ****** End of file aipsamp.tex ******
